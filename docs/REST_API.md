@@ -1,0 +1,129 @@
+# REST API
+
+Brána poskytuje JSON na portu 80. Všechny cesty pod `/api/` vyžadují hlavičku `Authorization: Bearer <klíč>`. Zápisy s tělem používají `Content-Type: application/json`. OTA přijímá přímo binární soubor s `application/octet-stream`.
+
+Odpovědi obsahují objekt, operace bez dat vracejí `{"ok":true}`. U stavového kódu 202 je požadavek přijatý. Výsledek BLE zkontrolujte přes `GET /api/display`. Tělo JSON má limit 8 KiB. Chybový formát je jednotný.
+
+```json
+{"error":{"code":"brightness","message":"Jas musí být celé číslo od 0 do 100."}}
+```
+
+Stavové kódy zahrnují 200, 201 (nová obrazovka), 202 (přijetí požadavku), 400 (vadný JSON), 401 (chybné nebo chybějící ověření), 404 (cesta nebo zdroj), 405 (metoda), 408 (neúplný požadavek), 409 (konflikt se stavem), 413 (velikost), 415 (typ obsahu), 422 (neplatná hodnota) a 500/503 (zdroje nebo uložení).
+
+## Přehled a displej
+
+| Metoda a cesta | Tělo a výsledek |
+| --- | --- |
+| `GET /api/status` | `version`, `uptime` v sekundách, `freeHeap`, `minHeap` v B, `hostname`, `wifi` se stavem a IP, `time`, `ntpSynced`, `lastNtpSync` jako Unix čas, `active`, `activeName`, `pattern`, `scrolling`, `animating`, `playlistRunning` |
+| `GET /api/display` | stav GATT a připravenosti, MAC, zvolený typ adresy, název, detekovaný model, FW, RSSI, MTU, rozměry, nastavení napájení a jasu, čítače a přenosové ID |
+| `GET /api/display/framebuffer` | `id`, `width`, `height`, `source:"desired"`, `encoding:"rgb888-base64"`, `data`. Po dekódování 4608 B RGB po řádcích |
+| `GET /api/display/framebuffer/confirmed` | stejný formát s `source:"confirmed"`. Vrací 404 do prvního potvrzeného snímku aktuální relace |
+| `POST /api/display/brightness` | `{"value":35}`, celé číslo 0–100 |
+| `POST /api/display/power` | `{"on":true}`, hodnota boolean |
+| `POST /api/display/clear` | zastaví sekvenci a dočasně zobrazí černou |
+| `POST /api/display/resume` | znovu aktivuje aktuální obrazovku |
+| `POST /api/display/reinitialize` | obnoví spojení a provede takeover, vyžaduje zvolené a povolené BLE |
+| `POST /api/display/pattern` | vzor pro první pixely a celý panel, vyžaduje `debug:true` |
+
+`connected` označuje GATT spojení a `ready` dokončenou inicializaci. `confirmedId` a `desiredId` mohou být rozdílné. ID 0 je převzetí černým snímkem, jeho platnost určuje `confirmed`. `sent` a `failed` jsou počty přijatých a neúspěšných snímků od startu brány, včetně opakování a inicializačních snímků. `inFlight` a `pendingFrames` zobrazují stav přenosu a dosud nepotvrzenou generaci. `transferMs` udává čas poslední obrazové transakce. Volitelná oprava dvou bodů se do doby ani potvrzení celého snímku nezapočítává.
+
+## BLE
+
+| Metoda a cesta | Tělo a výsledek |
+| --- | --- |
+| `POST /api/ble/scan` | spustí sken přibližně na 4,5 s |
+| `GET /api/ble/devices` | `scanning`, `devices` s položkami `name`, `address`, `type`, `rssi` |
+| `POST /api/ble/connect` | `{"address":"AA:BB:CC:DD:EE:FF","type":0}`. Použijte skutečnou adresu a typ z výsledků skenu |
+| `POST /api/ble/disconnect` | vypne automatické připojování, zachová vybraný displej |
+
+## Obrazovky a sekvence
+
+### wxmet.cz
+
+`GET /api/weather` vrací `station`, `busy`, `fresh`, `ageMs`, `httpCode` a hodnoty `temperature` (°C), `humidity` (%) a `pressure` (hPa). Chybějící nebo prošlé hodnoty jsou `null`. Kód `-1` značí selhání síťového požadavku a `-2` nedostatek paměti. Brána načítá data jen pro aktivní meteorologickou obrazovku. `fresh` označuje stáří úspěšného načtení do 30 minut, ne stáří měření na stanici.
+
+Odpověď obsahuje také `source` (`none`, `esp32`), `networkError`, `heapBefore`, `largestBlock`, `requiredHeap` a `stackFree`. Velikosti jsou v bajtech. Měření načítá ESP32 samostatně.
+
+`httpCode` popisuje poslední pokus ESP32. Hodnota `-1` značí síťovou chybu nebo timeout, `-2` nedostatek RAM, `-4` neplatnou odpověď. Kladné hodnoty jsou HTTP statusy.
+
+Pro `POST /api/screens` a `PUT /api/screens/{id}` použijte například
+
+```json
+{"type":"weather","name":"WXMET","color":16777215,"background":0,"station":"0565","valueColors":[16777215,16777215,16777215],"labelColors":[6737151,6737151,6737151],"lineColor":4495530}
+```
+
+Pole barev mají pořadí teplota, vlhkost, tlak. Prefix je hexadecimální řetězec, aby se zachovaly úvodní nuly. Volitelné pole `showLines` typu boolean ovládá dělicí čáry, výchozí hodnota je `true`. Editor nabízí stanice s `place=OUTDOOR` a `place=INDOOR` z [veřejného API WXMET](https://wxmet.cz/api/).
+
+Textová obrazovka podporuje volitelné pole `nativeScroll` typu boolean. Hodnota `true` zapne posun řízený displejem, pokud je posun textu aktivní. Brána při zapnutí nastaví pozadí na černou. Výchozí hodnota je `false`. `GET /api/display` vrací `nativeText`, které označuje úspěšně potvrzený nativní text. V tomto režimu není k dispozici potvrzený RGB snímek. `GET /api/status` obsahuje také `largestHeapBlock`, velikost největšího volného bloku v bajtech.
+
+| Metoda a cesta | Tělo a výsledek |
+| --- | --- |
+| `GET /api/screens` | `screens` a aktuální `active` |
+| `POST /api/screens` | vytvoří obrazovku, odpověď 201 s ID |
+| `PUT /api/screens/{id}` | nahradí konfiguraci existující obrazovky |
+| `DELETE /api/screens/{id}` | odstraní obrazovku a její položky playlistu, vyžaduje alespoň jednu zbývající obrazovku |
+| `POST /api/screens/{id}/activate` | zastaví sekvenci, přepne a uloží výchozí obrazovku |
+| `GET /api/playlist` | nastavení obou seznamů, `running` a při známé aktivní položce `index` od nuly |
+| `PUT /api/playlist` | uloží konfiguraci obou režimů a zastaví běžící sekvenci |
+| `POST /api/playlist/start` | spustí zvolený režim. Interval začíná první položkou a denní režim vybere obrazovku pro místní čas |
+| `POST /api/playlist/stop` | zastaví sekvenci na současné obrazovce |
+
+Tělo pro hodiny. `color`, `background` a volitelná `colonColor` jsou celá čísla RGB od 0 do 16777215. Hodnota `null` nebo vynechaná `colonColor` přebírá barvu číslic. `font` přijímá `bitmap` a `segment`. Vynechaný `font` zachovává kompatibilitu se sedmisegmentovými hodinami ze staršího API.
+
+```json
+{"name":"Hodiny","type":"clock","color":16752451,"background":0,"blink":true,"font":"bitmap","colonColor":65280}
+```
+
+Tělo pro text. Název má 1–48 bajtů UTF-8. Text má nejvýše 240 bajtů UTF-8. `scale` 0 vybírá automatickou velikost, 1 malou a 2 velkou. `align` 0/1/2 značí vlevo/střed/vpravo. `font` je `classic` nebo `bold`. Volitelné `lowercase:true` rozlišuje malá písmena. `speed` je rychlost 0–120 px/s. Nula zastaví pohyb. Poloha se počítá podle času. `autoScroll` povoluje posouvání po přesáhnutí šířky. `scroll` povoluje posouvání i pro krátký text.
+
+```json
+{"name":"Vzkaz","type":"text","text":"Příliš žluťoučký kůň","color":16777215,"background":0,"font":"bold","scale":0,"align":1,"speed":16,"scroll":false,"autoScroll":true,"nativeScroll":false}
+```
+
+Text podporuje `textEffect` s hodnotami `none`, `gradient`, `rainbow`. U přechodu určuje `effectColor` koncovou RGB barvu. `reverseScroll:true` posouvá doprava. `pauseMs` určuje pauzu mezi průchody v rozsahu 0–5000 ms. Při nenulové pauze se používá vykreslování v bráně.
+
+Autentizované `GET /api/system/backup` vrací konfiguraci se schématem 1. `PUT /api/system/backup` ověří a uloží celý objekt zálohy. Záloha obsahuje výběr BLE displeje, ale neobsahuje přístupový klíč ani údaje Wi-Fi. Úspěšná obnova zastaví běžící sekvenci a aktivuje výchozí obrazovku.
+
+Příklad konfigurace s denním rozvrhem. Oba seznamy mohou mít každý až 16 položek. `id` musí existovat a lze jej použít opakovaně. V režimu `interval` je `seconds` doba 1–3600 s. V režimu `daily` je `minute` počet minut od půlnoci v rozsahu 0–1439. Časy rozvrhu musí být jedinečné, brána je na vstupu seřadí. Před prvním časem dne platí poslední čas předchozího dne. Dokud čas není synchronizovaný, API vrátí `running:true` a vynechá `index`.
+
+```json
+{
+  "mode": "daily",
+  "repeat": true,
+  "entries": [{"id":1,"seconds":20},{"id":2,"seconds":10}],
+  "schedule": [{"id":1,"minute":420},{"id":2,"minute":990}],
+  "scheduleAutostart": true,
+  "transition": "fade",
+  "transitionMs": 600
+}
+```
+
+Hodnoty `transition` jsou `none`, `fade`, `slide` a `wipe`. `transitionMs` má rozsah 200–2000 ms. Doba položky zahrnuje přechod. Pole `repeat` se používá v intervalovém a kombinovaném režimu. Denní rozvrh se opakuje každý den. `scheduleAutostart` spouští denní nebo kombinovaný režim po restartu. Starší požadavky s pouhými `entries` a `repeat` zůstávají platné.
+
+V režimu `combined` obsahuje každá položka `schedule` také `seconds` v rozsahu 1–86400. Událost pozastaví intervalovou sekvenci a po skončení se obnoví zbývající doba. Při překryvu vyhrává nejpozději začínající platná událost. Bez synchronizovaného času běží intervalová sekvence. Po skončení neopakované sekvence zůstává poslední položka. API při události vrací `scheduleIndex`.
+
+## Nastavení, logy a firmware
+
+| Metoda a cesta | Tělo a výsledek |
+| --- | --- |
+| `GET /api/settings` | všechny níže uvedené položky nastavení |
+| `PUT /api/settings` | celé nastavení včetně požadovaného ID výchozí obrazovky |
+| `POST /api/settings/wifi` | `{"ssid":"Domov","password":"<heslo>"}`, prázdné heslo pro otevřenou Wi-Fi. Výsledek v `wifi.setup` |
+| `GET /api/logs` | až 48 událostí s `ms` od startu a `message`. Zapnutá diagnostika zapisuje hlavičky příkazů a krátké odpovědi |
+| `POST /api/system/restart` | naplánuje restart |
+| `POST /api/system/factory-reset` | vyžaduje `{"confirm":"RESET ESP32"}`. Resetuje konfiguraci brány včetně přihlašovacího klíče a restartuje |
+| `POST /api/system/ota` | binární `firmware.bin` pro danou desku. Pokud SDK ověří obraz, brána z něj po restartu nabootuje |
+
+```json
+{"hostname":"ipixel-gateway","ntp":"pool.ntp.org","tz":"CET-1CEST,M3.5.0/2,M10.5.0/3","brightness":35,"active":1,"debug":false,"repairPixels":false}
+```
+
+Příklady z shellu. Proměnná `IPIXEL_TOKEN` obsahuje klíč vyžádaný přes USB.
+
+```sh
+curl -H "Authorization: Bearer $IPIXEL_TOKEN" http://ipixel-gateway.local/api/status
+curl -H "Authorization: Bearer $IPIXEL_TOKEN" -H "Content-Type: application/json" \
+  -d '{"value":45}' http://ipixel-gateway.local/api/display/brightness
+curl -H "Authorization: Bearer $IPIXEL_TOKEN" -H "Content-Type: application/octet-stream" \
+  --data-binary @.pio/build/esp32/firmware.bin http://ipixel-gateway.local/api/system/ota
+```
