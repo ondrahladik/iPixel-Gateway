@@ -1,0 +1,297 @@
+#include "ConfigManager.h"
+#include "ConfigFields.h"
+#include <cctype>
+#include <algorithm>
+
+using namespace ConfigFields;
+
+namespace {
+bool hostValid(const char* hostname, bool dots) {
+    bool first = true;
+    char previous = 0;
+    for (const char* c = hostname; *c; ++c) {
+        if (dots && *c == '.') {
+            if (first || previous == '-') return false;
+            first = true;
+        } else {
+            if (!(isalnum(static_cast<unsigned char>(*c)) || (*c == '-' && !first))) return false;
+            first = false;
+        }
+        previous = *c;
+    }
+    return !first && previous != '-';
+}
+
+bool consume(const char*& text, char expected) {
+    if (*text != expected) return false;
+    ++text;
+    return true;
+}
+
+bool number(const char*& text, unsigned min, unsigned max) {
+    unsigned value = 0;
+    const char* start = text;
+    while (*text >= '0' && *text <= '9') {
+        value = value * 10 + (*text++ - '0');
+        if (value > max) return false;
+    }
+    return text != start && value >= min;
+}
+
+bool abbreviation(const char*& text) {
+    const bool quoted = consume(text, '<');
+    const char* start = text;
+    while (isalpha(static_cast<unsigned char>(*text)) ||
+           (quoted && (isdigit(static_cast<unsigned char>(*text)) || *text == '+' || *text == '-'))) ++text;
+    return text - start >= 3 && (!quoted || consume(text, '>'));
+}
+
+bool offset(const char*& text, unsigned maxHours) {
+    if (*text == '-' || *text == '+') ++text;
+    if (!number(text, 0, maxHours)) return false;
+    for (int i = 0; i < 2 && consume(text, ':'); ++i)
+        if (!number(text, 0, 59)) return false;
+    return true;
+}
+
+bool transition(const char*& text) {
+    if (consume(text, 'M')) {
+        if (!number(text, 1, 12) || !consume(text, '.') || !number(text, 1, 5) ||
+            !consume(text, '.') || !number(text, 0, 6)) return false;
+    } else if (consume(text, 'J')) {
+        if (!number(text, 1, 365)) return false;
+    } else if (!number(text, 0, 365)) return false;
+    return !consume(text, '/') || offset(text, 167);
+}
+
+bool timezoneValid(const char* tz) {
+    if (!abbreviation(tz) || !offset(tz, 24)) return false;
+    if (!*tz) return true;
+    if (!abbreviation(tz)) return false;
+    if (*tz && *tz != ',' && !offset(tz, 24)) return false;
+    return !*tz || (consume(tz, ',') && transition(tz) && consume(tz, ',') && transition(tz) && !*tz);
+}
+
+}
+
+int Config::index(uint32_t id) const {
+    for (size_t i = 0; i < screenCount; ++i)
+        if (screens[i].id == id) return i;
+    return -1;
+}
+
+bool ConfigManager::macValid(const char* value) {
+    if (!value || strlen(value) != 17) return false;
+    for (size_t i = 0; i < 17; ++i)
+        if (i % 3 == 2 ? value[i] != ':' : !isxdigit(static_cast<unsigned char>(value[i]))) return false;
+    return true;
+}
+
+bool ConfigManager::screenFrom(JsonObjectConst o, ScreenConfig& s) {
+    const char* type = o["type"] | "";
+    if (strcmp(type, "clock") && strcmp(type, "text") && strcmp(type, "weather")) return false;
+    s.clock = !strcmp(type, "clock");
+    s.weather = !strcmp(type, "weather");
+    if (!readString(o["name"], s.name) || !bounded(o["color"], 0, 0xffffff) ||
+        !bounded(o["background"], 0, 0xffffff)) return false;
+    s.color = o["color"];
+    s.background = o["background"];
+    if (s.weather) {
+        if (!readString(o["station"], s.station)) return false;
+        for (const char* c = s.station; *c; ++c)
+            if (!isxdigit(static_cast<unsigned char>(*c))) return false;
+        const auto values = o["valueColors"].as<JsonArrayConst>();
+        const auto labels = o["labelColors"].as<JsonArrayConst>();
+        if (values.size() != 3 || labels.size() != 3 || !bounded(o["lineColor"], 0, 0xffffff)) return false;
+        for (size_t i = 0; i < 3; ++i) {
+            if (!bounded(values[i], 0, 0xffffff) || !bounded(labels[i], 0, 0xffffff)) return false;
+            s.valueColors[i] = values[i];
+            s.labelColors[i] = labels[i];
+        }
+        s.lineColor = o["lineColor"];
+        s.showLines = true;
+        if (!o["showLines"].isNull() && !getBool(o, "showLines", s.showLines)) return false;
+        return true;
+    }
+    if (!o["font"].isNull() && !o["font"].is<const char*>()) return false;
+    const auto font = o["font"].as<JsonString>();
+    if (!font.isNull() && font.size() != strlen(font.c_str())) return false;
+    const char* name = font.isNull() ? (s.clock ? "segment" : "classic") : font.c_str();
+    if (s.clock) {
+        if (!strcmp(name, "segment")) s.font = ScreenFont::Segment;
+        else if (!strcmp(name, "bitmap")) s.font = ScreenFont::Bitmap;
+        else return false;
+        s.colonColor = ScreenConfig::InheritColor;
+        if (!o["colonColor"].isNull()) {
+            if (!bounded(o["colonColor"], 0, 0xffffff)) return false;
+            s.colonColor = o["colonColor"];
+        }
+        return getBool(o, "blink", s.blink);
+    }
+    if (!strcmp(name, "classic")) s.font = ScreenFont::Classic;
+    else if (!strcmp(name, "bold")) s.font = ScreenFont::Bold;
+    else return false;
+    if (!readString(o["text"], s.text, true) || !bounded(o["scale"], 0, 2) ||
+        !bounded(o["align"], 0, 2) || !bounded(o["speed"], 0, 120)) return false;
+    s.scale = o["scale"];
+    s.align = o["align"];
+    s.speed = o["speed"];
+    if (!getBool(o, "scroll", s.scroll) || !getBool(o, "autoScroll", s.autoScroll) ||
+        (!o["nativeScroll"].isNull() && !getBool(o, "nativeScroll", s.nativeScroll)) ||
+        (!o["lowercase"].isNull() && !getBool(o, "lowercase", s.lowercase)) ||
+        (!o["reverseScroll"].isNull() && !getBool(o, "reverseScroll", s.reverseScroll))) return false;
+    if (!o["pauseMs"].isNull()) {
+        if (!bounded(o["pauseMs"], 0, 5000)) return false;
+        s.pauseMs = o["pauseMs"];
+    }
+    if (!o["effectColor"].isNull()) {
+        if (!bounded(o["effectColor"], 0, 0xffffff)) return false;
+        s.effectColor = o["effectColor"];
+    }
+    if (!o["textEffect"].isNull()) {
+        const char* effect = o["textEffect"].as<const char*>();
+        if (!effect) return false;
+        if (!strcmp(effect, "none")) s.textEffect = TextEffect::None;
+        else if (!strcmp(effect, "gradient")) s.textEffect = TextEffect::Gradient;
+        else if (!strcmp(effect, "rainbow")) s.textEffect = TextEffect::Rainbow;
+        else return false;
+    }
+    if (s.nativeScroll) s.background = 0;
+    return true;
+}
+
+void ConfigManager::screenTo(JsonObject o, const ScreenConfig& s) {
+    o["id"] = s.id;
+    o["name"] = s.name;
+    o["type"] = s.weather ? "weather" : s.clock ? "clock" : "text";
+    o["color"] = s.color;
+    o["background"] = s.background;
+    if (s.weather) {
+        o["station"] = s.station;
+        auto values = o["valueColors"].to<JsonArray>();
+        auto labels = o["labelColors"].to<JsonArray>();
+        for (size_t i = 0; i < 3; ++i) {
+            values.add(s.valueColors[i]);
+            labels.add(s.labelColors[i]);
+        }
+        o["lineColor"] = s.lineColor;
+        o["showLines"] = s.showLines;
+        return;
+    }
+    o["blink"] = s.blink;
+    if (s.clock) {
+        o["font"] = s.font == ScreenFont::Bitmap ? "bitmap" : "segment";
+        if (s.colonColor == ScreenConfig::InheritColor) o["colonColor"] = nullptr;
+        else o["colonColor"] = s.colonColor;
+    } else o["font"] = s.font == ScreenFont::Bold ? "bold" : "classic";
+    o["text"] = s.text;
+    o["scale"] = s.scale;
+    o["align"] = s.align;
+    o["speed"] = s.speed;
+    o["scroll"] = s.scroll;
+    o["autoScroll"] = s.autoScroll;
+    o["nativeScroll"] = s.nativeScroll;
+    o["lowercase"] = s.lowercase;
+    o["reverseScroll"] = s.reverseScroll;
+    o["pauseMs"] = s.pauseMs;
+    o["effectColor"] = s.effectColor;
+    o["textEffect"] = s.textEffect == TextEffect::Gradient ? "gradient" :
+                      s.textEffect == TextEffect::Rainbow ? "rainbow" : "none";
+}
+
+bool ConfigManager::playlistFrom(JsonObjectConst o, Config& cfg) {
+    auto entries = o["entries"].as<JsonArrayConst>();
+    if (entries.isNull() || entries.size() > MaxEntries || !getBool(o, "repeat", cfg.repeat)) return false;
+    const auto mode = o["mode"];
+    const auto effect = o["transition"];
+    if ((!mode.isNull() && !mode.is<const char*>()) || (!effect.isNull() && !effect.is<const char*>())) return false;
+    const auto modeName = mode.as<JsonString>();
+    const auto effectName = effect.as<JsonString>();
+    if ((!modeName.isNull() && strlen(modeName.c_str()) != modeName.size()) ||
+        (!effectName.isNull() && strlen(effectName.c_str()) != effectName.size())) return false;
+
+    if (mode == "daily") cfg.playlistMode = PlaylistMode::Daily;
+    else if (mode == "interval") cfg.playlistMode = PlaylistMode::Interval;
+    else if (mode == "combined") cfg.playlistMode = PlaylistMode::Combined;
+    else if (!mode.isNull()) return false;
+    if (!o["scheduleAutostart"].isNull() && !getBool(o, "scheduleAutostart", cfg.scheduleAutostart)) return false;
+
+    if (effect == "fade") cfg.transition = Transition::Fade;
+    else if (effect == "slide") cfg.transition = Transition::Slide;
+    else if (effect == "wipe") cfg.transition = Transition::Wipe;
+    else if (effect == "none") cfg.transition = Transition::None;
+    else if (!effect.isNull()) return false;
+    if (!o["transitionMs"].isNull() && !bounded(o["transitionMs"], 200, 2000)) return false;
+    cfg.transitionMs = o["transitionMs"] | cfg.transitionMs;
+
+    if (!o["schedule"].isNull()) {
+        cfg.scheduleCount = 0;
+        auto schedule = o["schedule"].as<JsonArrayConst>();
+        if (schedule.isNull() || schedule.size() > MaxEntries) return false;
+        for (JsonObjectConst item : schedule) {
+            if (!bounded(item["id"], 1, UINT32_MAX - 1) || cfg.index(item["id"].as<uint32_t>()) < 0 ||
+                !bounded(item["minute"], 0, 1439)) return false;
+            if (!item["seconds"].isNull() && !bounded(item["seconds"], 1, 86400)) return false;
+            cfg.schedule[cfg.scheduleCount++] = {item["id"].as<uint32_t>(), item["minute"].as<uint16_t>(),
+                                                item["seconds"] | 10u};
+        }
+        std::sort(cfg.schedule, cfg.schedule + cfg.scheduleCount,
+                  [](const ScheduleEntry& a, const ScheduleEntry& b) { return a.minute < b.minute; });
+        for (size_t i = 1; i < cfg.scheduleCount; ++i)
+            if (cfg.schedule[i - 1].minute == cfg.schedule[i].minute) return false;
+    }
+
+    cfg.entryCount = 0;
+    for (JsonObjectConst item : entries) {
+        if (!bounded(item["id"], 1, UINT32_MAX - 1) || cfg.index(item["id"].as<uint32_t>()) < 0 ||
+            !bounded(item["seconds"], 1, 3600)) return false;
+        cfg.entries[cfg.entryCount++] = {item["id"].as<uint32_t>(), item["seconds"].as<uint16_t>()};
+    }
+    return true;
+}
+
+void ConfigManager::playlistTo(JsonObject o, const Config& cfg) {
+    o["repeat"] = cfg.repeat;
+    o["scheduleAutostart"] = cfg.scheduleAutostart;
+    o["mode"] = cfg.playlistMode == PlaylistMode::Daily ? "daily" :
+                cfg.playlistMode == PlaylistMode::Combined ? "combined" : "interval";
+    constexpr const char* transitions[] = {"none", "fade", "slide", "wipe"};
+    o["transition"] = transitions[static_cast<uint8_t>(cfg.transition)];
+    o["transitionMs"] = cfg.transitionMs;
+    auto schedule = o["schedule"].to<JsonArray>();
+    for (size_t i = 0; i < cfg.scheduleCount; ++i) {
+        auto item = schedule.add<JsonObject>();
+        item["id"] = cfg.schedule[i].id;
+        item["minute"] = cfg.schedule[i].minute;
+        item["seconds"] = cfg.schedule[i].seconds;
+    }
+    auto entries = o["entries"].to<JsonArray>();
+    for (size_t i = 0; i < cfg.entryCount; ++i) {
+        auto item = entries.add<JsonObject>();
+        item["id"] = cfg.entries[i].id;
+        item["seconds"] = cfg.entries[i].seconds;
+    }
+}
+
+bool ConfigManager::settingsFrom(JsonObjectConst o, Config& cfg) {
+    if (!readString(o["hostname"], cfg.hostname) || !hostValid(cfg.hostname, false) ||
+        !readString(o["ntp"], cfg.ntp) || !hostValid(cfg.ntp, true) ||
+        !readString(o["tz"], cfg.tz) || !timezoneValid(cfg.tz) ||
+        !bounded(o["brightness"], 0, 100) || !bounded(o["active"], 1, UINT32_MAX - 1) ||
+        cfg.index(o["active"].as<uint32_t>()) < 0 ||
+        !getBool(o, "debug", cfg.debug) || !getBool(o, "repairPixels", cfg.repairPixels)) return false;
+    cfg.brightness = o["brightness"];
+    cfg.active = o["active"];
+    return true;
+}
+
+void ConfigManager::settingsTo(JsonObject o, const Config& cfg) {
+    o["hostname"] = cfg.hostname;
+    o["ntp"] = cfg.ntp;
+    o["tz"] = cfg.tz;
+    o["brightness"] = cfg.brightness;
+    o["active"] = cfg.active;
+    o["debug"] = cfg.debug;
+    o["repairPixels"] = cfg.repairPixels;
+}
+

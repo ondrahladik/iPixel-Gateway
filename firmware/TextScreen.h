@@ -1,0 +1,18 @@
+#pragma once
+#include "Screen.h"
+
+class TextScreen final : public Screen {
+public:
+    const char* type() const override { return "text"; }
+    void begin(const ScreenConfig& settings, uint32_t now) override;
+    void update(uint32_t now, const std::tm*) override;
+    void render(Frame& frame) const override;
+    uint32_t intervalMs() const override;
+    bool isScrolling() const;
+private:
+    const ScreenConfig* config = nullptr;
+    uint32_t last = 0;
+    uint64_t phase = 0;
+    int x = 0, scale = 1, period = 0;
+    bool scrolling = false, bold = false;
+};
