@@ -232,17 +232,31 @@ async function loadStations(force = false) {
   stationLoading = true;
   $('weather-message').textContent = 'Načítám stanice…';
   try {
-    const response = await fetch('http://wxmet.cz/api/v1/stations', { signal: AbortSignal.timeout(12000), credentials: 'omit' });
-    if (!response.ok) throw new Error();
-    const list = await response.json();
-    if (!Array.isArray(list)) throw new Error();
+    let list, failure = 'Síťový požadavek prohlížeče selhal.';
+    for (const scheme of ['http', 'https']) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        const response = await fetch(scheme + '://wxmet.cz/api/v1/stations', {
+          signal: controller.signal, credentials: 'omit'
+        });
+        if (!response.ok) { failure = 'Server vrátil HTTP ' + response.status + '.'; continue; }
+        const data = await response.json();
+        if (!Array.isArray(data)) { failure = 'Server vrátil neplatný seznam.'; continue; }
+        list = data;
+        break;
+      } catch (error) {
+        failure = error.name === 'AbortError' ? 'Vypršel čas požadavku.' : 'Prohlížeč nemohl načíst seznam.';
+      } finally { clearTimeout(timeout); }
+    }
+    if (!list) throw new Error(failure);
     stationCache = list.filter(s => s && ['OUTDOOR', 'INDOOR'].includes(s.place) && typeof s.uuid_prefix === 'string' &&
       /^[0-9a-f]{1,32}$/i.test(s.uuid_prefix) && typeof s.city === 'string');
     stationCacheTime = Date.now();
     stationOptions();
     $('weather-message').textContent = 'Dostupných stanic: ' + stationCache.length;
-  } catch {
-    $('weather-message').textContent = 'Seznam stanic není dostupný. Uložená stanice zůstává zachována.';
+  } catch (error) {
+    $('weather-message').textContent = 'Seznam stanic není dostupný. ' + error.message + ' Uložená stanice zůstává zachována.';
   } finally { stationLoading = false; }
 }
 function weatherColors(mode, colors) {

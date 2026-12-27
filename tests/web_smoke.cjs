@@ -34,7 +34,7 @@ async function main() {
         };
         const serverSource = fs.readFileSync(path.join(__dirname, '../firmware/WebServerManager.cpp'), 'utf8');
         const policy = serverSource.match(/"Content-Security-Policy", "([^"]+)"/)[1];
-        await page.route('http://wxmet.cz/api/v1/stations', route => route.fulfill({
+        await page.route('**/wxmet.cz/api/v1/stations', route => route.fulfill({
             headers: {'access-control-allow-origin': '*'}, json: [
                 {uuid_prefix: '0565', city: 'Chornice', place: 'OUTDOOR'},
                 {uuid_prefix: '0135', city: 'RadioCaffe', place: 'PLANNED'},

@@ -19,3 +19,10 @@
 - Při změně chování aktualizuj příslušné části `README.md` a `docs/` ve stejném změnovém kroku.
 - Piš česky pro uživatele projektu. Popisuj aktuální chování, postupy a omezení. Vynechávej osobní příklady, historii řešení chyb a pevné údaje o využití paměti z jednotlivých sestavení.
 - Při změně API aktualizuj `docs/REST_API.md`, při změně BLE protokolu `docs/BLE_PROTOCOL.md`. Nové závislosti a jejich licence doplň do `docs/SOURCES.md`.
+
+## Verzování
+
+- Verzi firmwaru udržuj v `firmware/SystemManager.h` jako `MAJOR.MINOR.PATCH`.
+- Opravy chyb zvyšují PATCH, nové funkce MINOR a nekompatibilní změny MAJOR. Při zvýšení vyšší části vynuluj nižší části.
+- Verzi zvyš při dokončení změny chování firmwaru. Čistě dokumentační a testovací úpravy bez změny firmwaru verzi nezvyšují.
+- Po změně verze sestav firmware a ověř, že web zobrazuje správnou verzi. Git tagy a vydání vytvářej na výslovný pokyn.

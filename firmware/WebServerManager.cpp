@@ -135,7 +135,7 @@ esp_err_t WebServerManager::serve(httpd_req_t* request) {
             return send(request, reply);
         }
         httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
-        httpd_resp_set_hdr(request, "Content-Security-Policy", "default-src 'self'; connect-src 'self' http://wxmet.cz; frame-ancestors 'none'; base-uri 'none'");
+        httpd_resp_set_hdr(request, "Content-Security-Policy", "default-src 'self'; connect-src 'self' http://wxmet.cz https://wxmet.cz; frame-ancestors 'none'; base-uri 'none'");
         if (uri == "/" || uri == "/setup") {
             httpd_resp_set_type(request, "text/html; charset=utf-8");
             return httpd_resp_send(request, WebPage, sizeof(WebPage) - 1);
