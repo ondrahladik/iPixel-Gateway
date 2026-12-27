@@ -1,0 +1,485 @@
+#include "ClockScreen.h"
+#include "ConfigManager.h"
+#include "FontManager.h"
+#include "IPixelProtocol.h"
+#include "NativeText.h"
+#include "TextStyle.h"
+#include "PlaylistManager.h"
+#include "ScreenManager.h"
+#include "WeatherScreen.h"
+#include "WeatherPolicy.h"
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+
+static void packetTest() {
+    using namespace IPixelProtocol;
+    const auto* sample = reinterpret_cast<const uint8_t*>("123456789");
+    assert(crc32(sample, 9) == 0xcbf43926);
+    Frame frame;
+    ImagePacket packet;
+    encodeImage(frame, packet);
+    const uint8_t expected[] = {0x0f,0x12,2,0,0,0,0x12,0,0,0x7d,0x28,0x0c,0x95,0,0};
+    assert(!memcmp(packet.data(), expected, sizeof(expected)));
+    assert(packet.size() == 4623);
+    frame.pixel(0,0,0x12a5ff);
+    frame.pixel(95,15,0x314159);
+    encodeImage(frame, packet);
+    assert(packet[15] == 0x12 && packet[16] == 0xa5 && packet[17] == 0xff);
+    assert(packet[4620] == 0x31 && packet[4621] == 0x41 && packet[4622] == 0x59);
+    const uint8_t ack[] = {5,0,2,0,3};
+    assert(matches(ack, sizeof(ack), image));
+    assert(!matches(ack, 4, image));
+    assert(!matches(ack, sizeof(ack), brightness));
+    assert(attPayload(23) == 20 && attPayload(247) == 244 && attPayload(503) == 500 && attPayload(517) == 512);
+    puts("CRC, paket 96x16, RGB, ATT a notifikace: OK");
+}
+
+static void graphicsTest() {
+    Frame frame{}, previous{};
+    assert(frame == previous);
+    frame.pixel(-1,0,0xff1111);
+    frame.pixel(96,15,0xff1111);
+    frame.pixel(95,16,0xff1111);
+    assert(frame == previous);
+    frame.clear(0x123456);
+    assert(frame.rgb[0] == 0x12 && frame.rgb[Frame::bytes - 1] == 0x56);
+    frame.clear(0);
+    FontManager::draw(frame, "čŽů", 0, 0, 2, 0xffffff);
+    assert(FontManager::measure("čŽů", 2) == 34 && !(previous == frame));
+    assert(frame.rgb[2 * 3] == 255);
+    Frame replacement;
+    previous.clear(0);
+    FontManager::draw(previous, "?", 0, 0, 1, 0xff0000);
+    FontManager::draw(replacement, "🙂", 0, 0, 1, 0xff0000);
+    assert(previous == replacement);
+    puts("Framebuffer, ořez, česká diakritika a náhradní znak: OK");
+}
+
+static void clockTest() {
+    Frame midnight, end, placeholder, blink;
+    std::tm local{};
+    ScreenConfig cfg;
+    cfg.color = 0xffffff;
+    cfg.font = ScreenFont::Segment;
+    ClockScreen::draw(midnight, &local, cfg);
+    local.tm_hour = 23; local.tm_min = 59; local.tm_sec = 59;
+    ClockScreen::draw(end, &local, cfg);
+    cfg.blink = true;
+    ClockScreen::draw(blink, &local, cfg);
+    ClockScreen::draw(placeholder, nullptr, cfg);
+    const auto pixel = [](const Frame& f, int x, int y) { return f.rgb[(y * Frame::width + x) * 3]; };
+    assert(pixel(midnight, 1, 3) == 255 && !pixel(end, 1, 3));
+    assert(!pixel(midnight, 82, 7) && pixel(end, 82, 7) == 255);
+    assert(pixel(end, 31, 4) == 255 && !pixel(blink, 31, 4));
+    assert(pixel(placeholder, 3, 7) == 255 && !pixel(placeholder, 3, 1));
+    assert(!(end == midnight) && !(placeholder == midnight));
+    Frame bitmap;
+    cfg.font = ScreenFont::Bitmap;
+    cfg.colonColor = 0x005500;
+    cfg.blink = false;
+    local.tm_hour = 10;
+    ClockScreen::draw(bitmap, &local, cfg);
+    assert(pixel(bitmap, 4, 3) == 255 && pixel(bitmap, 4, 13) == 255);  // flag and foot of 1
+    assert(pixel(bitmap, 31, 4) == 0 && bitmap.rgb[(4 * Frame::width + 31) * 3 + 1] == 0x55);
+    cfg.blink = true;
+    ClockScreen::draw(bitmap, &local, cfg);
+    assert(bitmap.rgb[(4 * Frame::width + 31) * 3 + 1] == 0);
+    puts("00:00:00, 23:59:59, --:--:--, bitmapová 1 a barva i blikání dvojteček: OK");
+}
+
+static void playlistTest() {
+    PlaylistManager playlist;
+    assert(!playlist.start(0, 0));
+    const uint32_t nearWrap = UINT32_MAX - 100;
+    assert(playlist.start(2, nearWrap));
+    assert(!playlist.advance(2, false, 1, 800));
+    assert(playlist.advance(2, false, 1, 1100));
+    assert(playlist.index() == 1);
+    assert(!playlist.advance(2, false, 1, 2100) && !playlist.running());
+    assert(playlist.start(1, 0));
+    assert(playlist.advance(1, true, 1, 1000));
+    assert(playlist.index() == 0 && playlist.running());
+    playlist.stop();
+    assert(!playlist.advance(1, true, 1, 3000));
+    Config cfg;
+    ScreenManager manager;
+    manager.activate(cfg, cfg.active, 0);
+    assert(manager.tick(cfg, 0, nullptr));
+    assert(!manager.tick(cfg, 100, nullptr));
+    manager.clear();
+    assert(manager.tick(cfg, 110, nullptr) && manager.frame() == Frame{});
+    manager.activate(cfg, cfg.active, 120);
+    assert(manager.tick(cfg, 120, nullptr) && !(manager.frame() == Frame{}));
+    puts("Playlist, opakování, rollover millis a změny snímku: OK");
+}
+
+static void dailyAndTransitionTest() {
+    Config cfg;
+    cfg.playlistMode = PlaylistMode::Daily;
+    cfg.transition = Transition::Fade;
+    cfg.transitionMs = 600;
+    cfg.scheduleCount = cfg.screenCount = 2;
+    cfg.schedule[0] = {1, 420};
+    cfg.schedule[1] = {2, 600};
+    cfg.screens[0].clock = cfg.screens[1].clock = false;
+    cfg.screens[0].background = 0xff0000;
+    cfg.screens[1].background = 0x0000ff;
+    cfg.screens[1].id = 2;
+    ScreenManager manager;
+    manager.activate(cfg, cfg.active, 0);
+    assert(manager.playlist.startDaily(cfg.scheduleCount));
+    assert(manager.tick(cfg, 0, nullptr));
+    assert(manager.playlist.index() == PlaylistManager::NoPosition);
+    std::tm local{};
+    local.tm_hour = 6;
+    local.tm_min = 59;
+    manager.tick(cfg, 120, &local);
+    assert(manager.animating() && manager.active() == 2);
+    assert(manager.tick(cfg, 420, &local));
+    assert(manager.frame().rgb[0] == 127 && manager.frame().rgb[2] == 127);
+    assert(manager.tick(cfg, 720, &local));
+    assert(manager.frame().rgb[0] == 0 && manager.frame().rgb[2] == 255);
+    local.tm_hour = 7;
+    local.tm_min = 0;
+    cfg.transition = Transition::Slide;
+    manager.tick(cfg, 800, &local);
+    assert(manager.active() == 1 && manager.animating());
+    assert(manager.tick(cfg, 1100, &local));
+    assert(manager.frame().rgb[2] == 255 && manager.frame().rgb[48 * 3] == 255);
+    assert(manager.tick(cfg, 1400, &local));
+    local.tm_hour = 10;
+    cfg.transition = Transition::Wipe;
+    manager.tick(cfg, 1500, &local);
+    assert(manager.active() == 2 && manager.animating());
+    assert(manager.tick(cfg, 1800, &local));
+    assert(manager.frame().rgb[2] == 255 && manager.frame().rgb[48 * 3] == 255);
+    assert(manager.tick(cfg, 2100, &local));
+    local.tm_hour = 0;
+    manager.tick(cfg, 2400, &local);
+    assert(manager.active() == 2 && !manager.animating() && manager.playlist.index() == 1);
+    manager.playlist.stop();
+    local.tm_hour = 7;
+    manager.tick(cfg, 2700, &local);
+    assert(manager.active() == 2);
+    puts("Denní rozvrh, čekání na NTP, půlnoc a tři druhy přechodu: OK");
+}
+
+static void scrollTest() {
+    Config cfg;
+    auto& screen = cfg.screens[0];
+    screen.clock = false;
+    screen.font = ScreenFont::Bold;
+    screen.scale = 1;
+    screen.scroll = true;
+    strcpy(screen.text, "ABC");
+    for (unsigned speed : {0, 1, 16, 40, 60, 120}) {
+        screen.speed = speed;
+        TextScreen text;
+        const uint32_t start = UINT32_MAX - 500;
+        text.begin(screen, start);
+        assert(text.isScrolling() == (speed > 0));
+        // Simulate slow BLE and irregular render intervals, including millis rollover.
+        for (uint32_t elapsed : {130u, 430u, 910u, 1500u, 2000u}) {
+            text.update(start + elapsed, nullptr);
+            Frame actual, expected;
+            text.render(actual);
+            expected.clear(screen.background);
+            const int x = -int((elapsed * speed / 1000) % Frame::width);
+            FontManager::draw(expected, screen.text, x, 3, 1, screen.color, true);
+            FontManager::draw(expected, screen.text, x + Frame::width, 3, 1, screen.color, true);
+            assert(actual == expected);
+        }
+    }
+    assert(FontManager::measure("1", 1, true) == 6);
+    screen.speed = 16;
+    screen.nativeScroll = true;
+    screen.background = 0;
+    ScreenManager manager;
+    manager.activate(cfg, cfg.active, 0);
+    assert(manager.tick(cfg, 0, nullptr) && manager.nativeText() == &screen);
+    screen.background = 0x123456;
+    manager.activate(cfg, cfg.active, 100);
+    assert(manager.tick(cfg, 100, nullptr) && !manager.nativeText());
+    const auto& pixel = manager.frame().rgb;
+    assert(pixel[0] == 0x12 && pixel[1] == 0x34 && pixel[2] == 0x56);
+    puts("Posun podle času 0–120 px/s při nepravidelném vykreslení a přetečení millis: OK");
+}
+
+static void effectsTest() {
+    ScreenConfig s;
+    s.clock = false;
+    strcpy(s.text, "ABC");
+    s.scale = 1;
+    s.scroll = true;
+    s.speed = 10;
+    s.pauseMs = 1000;
+    s.reverseScroll = true;
+    s.color = 0xff0000;
+    s.effectColor = 0x0000ff;
+    s.textEffect = TextEffect::Gradient;
+    assert(TextStyle::color(s, 0, 3) == 0xff0000);
+    assert(TextStyle::color(s, 1, 3) == 0x7f007f);
+    assert(TextStyle::color(s, 2, 3) == 0x0000ff);
+    s.textEffect = TextEffect::None;
+    TextScreen text;
+    text.begin(s, 0);
+    Frame before, paused, moved, expected;
+    text.render(before);
+    text.update(1000, nullptr);
+    text.render(paused);
+    assert(before == paused);
+    text.update(1100, nullptr);
+    text.render(moved);
+    FontManager::draw(expected, s.text, 1, 3, 1, s.color);
+    FontManager::draw(expected, s.text, -95, 3, 1, s.color);
+    assert(moved == expected && !(moved == before));
+    s.textEffect = TextEffect::Rainbow;
+    assert(TextStyle::color(s, 0, 3) == 0xff0000);
+    assert(TextStyle::color(s, 1, 3) != TextStyle::color(s, 2, 3));
+    puts("Barevné efekty, směr a pauza posunu: OK");
+}
+
+static void backupTest() {
+    Config original, restored;
+    original.screens[0].clock = false;
+    strcpy(original.screens[0].text, "RadioCaffe");
+    original.screens[0].lowercase = true;
+    original.screens[0].textEffect = TextEffect::Gradient;
+    original.screens[0].reverseScroll = true;
+    original.screens[0].pauseMs = 1200;
+    JsonDocument doc;
+    ConfigManager::backupTo(doc.to<JsonObject>(), original);
+    assert(ConfigManager::backupFrom(doc.as<JsonObjectConst>(), restored));
+    assert(restored.screens[0].lowercase && restored.screens[0].reverseScroll);
+    assert(restored.screens[0].textEffect == TextEffect::Gradient && restored.screens[0].pauseMs == 1200);
+    doc["schema"] = 99;
+    assert(!ConfigManager::backupFrom(doc.as<JsonObjectConst>(), restored));
+    puts("Export a obnova konfigurace, odmítnutí neznámé verze: OK");
+}
+
+static void combinedTest() {
+    ScheduleEntry events[] = {{2, 1439, 120}, {3, 0, 20}};
+    PlaylistManager p;
+    assert(p.start(2, 0));
+    assert(!p.selectCombined(events, 2, -1, 200));
+    assert(p.selectCombined(events, 2, 86370, 500) && p.overrideIndex() == 0);
+    assert(!p.advance(2, true, 1, 1000));
+    assert(p.selectCombined(events, 2, 5, 2000) && p.overrideIndex() == 1);
+    assert(p.selectCombined(events, 2, 25, 3000) && p.overrideIndex() == 0);
+    assert(p.selectCombined(events, 2, 60, 90000) && p.overrideIndex() == PlaylistManager::NoPosition);
+    assert(!p.advance(2, true, 1, 90499));
+    assert(p.advance(2, false, 1, 90500, true) && p.index() == 1);
+    assert(!p.advance(2, false, 1, 91500, true) && p.running());
+    puts("Kombinovaný rozvrh, překryvy, půlnoc a pozastavení sekvence: OK");
+}
+
+static void lowercaseTest() {
+    Frame mixed, upper, accented, accentUpper;
+    FontManager::draw(mixed, "RadioCaffe", 0, 3, 1, 0xffffff, false, true);
+    FontManager::draw(upper, "RADIOCAFFE", 0, 3, 1, 0xffffff);
+    assert(!(mixed == upper));
+    FontManager::draw(accented, "čůř", 0, 3, 1, 0xffffff, false, true);
+    FontManager::draw(accentUpper, "ČŮŘ", 0, 3, 1, 0xffffff, false, true);
+    assert(!(accented == accentUpper));
+}
+
+static void nativeTextTest() {
+    ScreenConfig s;
+    s.clock = false;
+    s.font = ScreenFont::Classic;
+    s.scale = 1;
+    s.speed = 120;
+    s.color = 0x123456;
+    s.background = 0xabcdef;
+    strcpy(s.text, "AČ");
+    Frame scratch;
+    uint8_t bytes[256]{};
+    assert(NativeText::capacity(s) == 69);
+    assert(!NativeText::encode(s, scratch, bytes, 68));
+    const size_t size = NativeText::encode(s, scratch, bytes, sizeof(bytes));
+    assert(size == 69 && IPixelProtocol::read16(bytes) == size);
+    assert(bytes[2] == 0 && bytes[3] == 1 && bytes[14] == 0);
+    assert(bytes[15] == 2 && bytes[16] == 0 && bytes[19] == 1 && bytes[20] == 100);
+    assert(bytes[21] == 1 && bytes[22] == 0x12 && bytes[24] == 0x56);
+    assert(bytes[25] == 1 && bytes[26] == 0xab && bytes[28] == 0xef);
+    assert(bytes[29] == 0 && bytes[33 + 5] == 0x0e);
+    const uint32_t crc = uint32_t(bytes[9]) | uint32_t(bytes[10]) << 8 |
+        uint32_t(bytes[11]) << 16 | uint32_t(bytes[12]) << 24;
+    assert(crc == IPixelProtocol::crc32(bytes + 15, size - 15));
+    s.scale = 2;
+    assert(NativeText::capacity(s) == 101);
+    assert(NativeText::encode(s, scratch, bytes, sizeof(bytes)) == 101 && bytes[29] == 1);
+    s.scale = 1;
+    strcpy(s.text, "RadioCaffe");
+    const size_t mixedSize = NativeText::encode(s, scratch, bytes, sizeof(bytes));
+    assert(mixedSize > 0);
+    const uint32_t mixedCrc = IPixelProtocol::crc32(bytes + 15, mixedSize - 15);
+    s.lowercase = true;
+    assert(NativeText::encode(s, scratch, bytes, sizeof(bytes)) == mixedSize);
+    assert(mixedCrc != IPixelProtocol::crc32(bytes + 15, mixedSize - 15));
+    puts("Nativní posun, UTF-8, bitmapy, barvy a CRC: OK");
+}
+
+static void validationTest() {
+    Config cfg;
+    JsonDocument doc;
+    ConfigManager::settingsTo(doc.to<JsonObject>(), cfg);
+    assert(ConfigManager::settingsFrom(doc.as<JsonObjectConst>(), cfg));
+    doc["tz"] = "UTC0";
+    assert(ConfigManager::settingsFrom(doc.as<JsonObjectConst>(), cfg));
+    doc["tz"] = "CET-1CEST,M13.5.0/2,M10.5.0/3";
+    assert(!ConfigManager::settingsFrom(doc.as<JsonObjectConst>(), cfg));
+    doc["tz"] = "Europe/Prague";
+    assert(!ConfigManager::settingsFrom(doc.as<JsonObjectConst>(), cfg));
+    doc["tz"] = "UTC0";
+    doc["brightness"] = 101;
+    assert(!ConfigManager::settingsFrom(doc.as<JsonObjectConst>(), cfg));
+    doc["brightness"] = 100;
+    doc["active"] = 423;
+    assert(!ConfigManager::settingsFrom(doc.as<JsonObjectConst>(), cfg));
+    doc["active"] = 1;
+    doc["hostname"] = "-gateway";
+    assert(!ConfigManager::settingsFrom(doc.as<JsonObjectConst>(), cfg));
+
+    const char* text = R"({"type":"text","name":"Text","color":16777215,"background":0,"text":"Příliš žluťoučký kůň","scale":2,"align":2,"speed":15,"scroll":false,"autoScroll":true})";
+    assert(!deserializeJson(doc, text));
+    ScreenConfig screen;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen) && !screen.clock);
+    doc["speed"] = 120;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen) && screen.speed == 120);
+    doc["speed"] = 0;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen) && screen.speed == 0);
+    doc["nativeScroll"] = true;
+    doc["lowercase"] = true;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen) && screen.nativeScroll);
+    assert(screen.lowercase);
+    doc["background"] = 0x123456;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen) && screen.background == 0);
+    doc["background"] = 0;
+    doc["nativeScroll"] = "true";
+    assert(!ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen));
+    doc.remove("nativeScroll");
+    doc["speed"] = 121;
+    assert(!ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen));
+    doc["speed"] = "15";
+    assert(!ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen));
+    doc["speed"] = 15;
+    doc["align"] = -1;
+    assert(!ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen));
+
+    assert(!deserializeJson(doc, R"({"repeat":true,"entries":[{"id":1,"seconds":10},{"id":1,"seconds":1}]})"));
+    assert(ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg) && cfg.entryCount == 2);
+    doc["entries"][1]["id"] = 2;
+    assert(!ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg));
+    doc["entries"][1]["id"] = 1;
+    doc["entries"][1]["seconds"] = 0;
+    assert(!ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg));
+    assert(!deserializeJson(doc, R"({"type":"clock","name":"Hodiny","color":123,"background":0,"blink":true})"));
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen));
+    assert(screen.font == ScreenFont::Segment && screen.colonColor == ScreenConfig::InheritColor);
+    doc["font"] = "bitmap";
+    doc["colonColor"] = 0;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen));
+    assert(screen.font == ScreenFont::Bitmap && screen.colonColor == 0);
+    ConfigManager::screenTo(doc.to<JsonObject>(), screen);
+    assert(doc["font"] == "bitmap" && doc["colonColor"] == 0);
+    doc["colonColor"] = -1;
+    assert(!ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen));
+    doc["colonColor"] = nullptr;
+    doc["font"] = "bold";
+    assert(!ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen));
+    assert(!deserializeJson(doc, R"({"repeat":true,"entries":[{"id":1,"seconds":10}],"mode":"daily","transition":"fade","transitionMs":700,"scheduleAutostart":true,"schedule":[{"id":1,"minute":720},{"id":1,"minute":0}]})"));
+    assert(ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg));
+    assert(cfg.scheduleCount == 2 && cfg.schedule[0].minute == 0 && cfg.schedule[1].minute == 720);
+    assert(cfg.playlistMode == PlaylistMode::Daily && cfg.transition == Transition::Fade &&
+           cfg.transitionMs == 700 && cfg.scheduleAutostart);
+    doc["schedule"][1]["minute"] = 720;
+    assert(!ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg));
+    doc["schedule"][1]["minute"] = 1440;
+    assert(!ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg));
+    assert(!deserializeJson(doc, R"({"mode":"combined","repeat":true,"entries":[{"id":1,"seconds":10}],"schedule":[{"id":1,"minute":420,"seconds":86400}]})"));
+    assert(ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg));
+    assert(cfg.playlistMode == PlaylistMode::Combined && cfg.schedule[0].seconds == 86400);
+    doc["schedule"][0]["seconds"] = 86401;
+    assert(!ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg));
+    assert(ConfigManager::macValid("AB:12:34:56:78:9f"));
+    assert(!ConfigManager::macValid("AB;12:34:56:78:9f"));
+    puts("Validátory API: nastavení, POSIX TZ, obrazovky, playlist a MAC: OK");
+}
+
+static void weatherTest() {
+    assert(!WeatherPolicy::enoughMemory(7 * 1024, 6 * 1024));
+    assert(!WeatherPolicy::enoughMemory(12 * 1024, 3 * 1024));
+    assert(WeatherPolicy::enoughMemory(10 * 1024, 6 * 1024));
+    assert(WeatherPolicy::nextRetry(30000) == 60000);
+    assert(WeatherPolicy::nextRetry(480000) == 600000);
+    JsonDocument doc;
+    WeatherReading reading;
+    assert(!deserializeJson(doc, R"({"temperature":-3.4,"humidity":62,"pressure":1018.7})"));
+    assert(WeatherData::parse(doc.as<JsonObjectConst>(), reading));
+    assert(reading.present[0] && reading.present[1] && reading.present[2]);
+    assert(reading.temperature < -3.3f && reading.pressure > 1018);
+    doc["humidity"] = 101;
+    assert(!WeatherData::parse(doc.as<JsonObjectConst>(), reading));
+    doc["humidity"] = nullptr;
+    assert(WeatherData::parse(doc.as<JsonObjectConst>(), reading) && !reading.present[1]);
+    assert(!deserializeJson(doc, R"({"type":"weather","name":"WX","color":0,"background":123,"station":"0565","valueColors":[1,2,3],"labelColors":[4,5,6],"lineColor":7})"));
+    ScreenConfig cfg;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), cfg) && cfg.weather && !cfg.clock);
+    assert(!strcmp(cfg.station, "0565") && cfg.valueColors[2] == 3 && cfg.labelColors[1] == 5);
+    ConfigManager::screenTo(doc.to<JsonObject>(), cfg);
+    ScreenConfig copy;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), copy) && copy.weather);
+    doc["station"] = "../bad";
+    assert(!ConfigManager::screenFrom(doc.as<JsonObjectConst>(), copy));
+    Frame frame;
+    WeatherScreen::draw(frame, cfg, reading);
+    auto pixel = [&](int x, int y) { const size_t p = (y * Frame::width + x) * 3;
+        return (unsigned(frame.rgb[p]) << 16) | (unsigned(frame.rgb[p+1]) << 8) | frame.rgb[p+2]; };
+    assert(pixel(31, 2) == 7 && pixel(63, 13) == 7 && pixel(31, 0) == 123);
+    assert(cfg.showLines);
+    cfg.showLines = false;
+    WeatherScreen::draw(frame, cfg, reading);
+    assert(pixel(31, 2) == 123 && pixel(63, 13) == 123);
+    WeatherReading cold = reading;
+    cold.present[0] = true;
+    cold.temperature = -20.5f;
+    Frame rounded, expected;
+    WeatherScreen::draw(rounded, cfg, cold);
+    cold.temperature = -21;
+    WeatherScreen::draw(expected, cfg, cold);
+    assert(rounded == expected);
+    cold.temperature = -20;
+    WeatherScreen::draw(expected, cfg, cold);
+    assert(!(rounded == expected));
+    WeatherReading decimal{};
+    decimal.present[0] = true;
+    decimal.temperature = 6.6f;
+    WeatherScreen::draw(frame, cfg, decimal);
+    assert(pixel(12, 15) == cfg.valueColors[0] && pixel(15, 15) == cfg.valueColors[0] &&
+           pixel(19, 15) == cfg.valueColors[0]);
+    assert(pixel(13, 15) == cfg.background && pixel(14, 15) == cfg.background &&
+           pixel(17, 15) == cfg.background && pixel(18, 15) == cfg.background);
+    ConfigManager::screenTo(doc.to<JsonObject>(), cfg);
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), copy) && !copy.showLines);
+    doc["showLines"] = "false";
+    assert(!ConfigManager::screenFrom(doc.as<JsonObjectConst>(), copy));
+    puts("WXMET: validace, konfigurace a framebuffer: OK");
+}
+
+int main() {
+    packetTest();
+    graphicsTest();
+    clockTest();
+    playlistTest();
+    dailyAndTransitionTest();
+    scrollTest();
+    combinedTest();
+    effectsTest();
+    backupTest();
+    lowercaseTest();
+    nativeTextTest();
+    validationTest();
+    weatherTest();
+}
