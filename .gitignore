@@ -1,0 +1,13 @@
+.pio/
+.build/
+__pycache__/
+
+# Local IDE and private configuration
+firmware/.theia/
+.vscode/
+.idea/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
