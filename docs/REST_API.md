@@ -77,7 +77,7 @@ Tělo pro hodiny. `color`, `background` a volitelná `colonColor` jsou celá č�
 Tělo pro text. Název má 1–48 bajtů UTF-8. Text má nejvýše 240 bajtů UTF-8. `scale` 0 vybírá automatickou velikost, 1 malou a 2 velkou. `align` 0/1/2 značí vlevo/střed/vpravo. `font` je `classic` nebo `bold`. Volitelné `lowercase:true` rozlišuje malá písmena. `speed` je rychlost 0–120 px/s. Nula zastaví pohyb. Poloha se počítá podle času. `autoScroll` povoluje posouvání po přesáhnutí šířky. `scroll` povoluje posouvání i pro krátký text.
 
 ```json
-{"name":"Vzkaz","type":"text","text":"Příliš žluťoučký kůň","color":16777215,"background":0,"font":"bold","scale":0,"align":1,"speed":16,"scroll":false,"autoScroll":true,"nativeScroll":false}
+{"name":"Text","type":"text","text":"Ukázkový text","color":16777215,"background":0,"font":"bold","scale":0,"align":1,"speed":16,"scroll":false,"autoScroll":true,"nativeScroll":false}
 ```
 
 Text podporuje `textEffect` s hodnotami `none`, `gradient`, `rainbow`. U přechodu určuje `effectColor` koncovou RGB barvu. `reverseScroll:true` posouvá doprava. `pauseMs` určuje pauzu mezi průchody v rozsahu 0–5000 ms. Při nenulové pauze se používá vykreslování v bráně.
@@ -108,7 +108,7 @@ V režimu `combined` obsahuje každá položka `schedule` také `seconds` v rozs
 | --- | --- |
 | `GET /api/settings` | všechny níže uvedené položky nastavení |
 | `PUT /api/settings` | celé nastavení včetně požadovaného ID výchozí obrazovky |
-| `POST /api/settings/wifi` | `{"ssid":"Domov","password":"<heslo>"}`, prázdné heslo pro otevřenou Wi-Fi. Výsledek v `wifi.setup` |
+| `POST /api/settings/wifi` | `{"ssid":"<ssid>","password":"<heslo>"}`, prázdné heslo pro otevřenou Wi-Fi. Výsledek v `wifi.setup` |
 | `GET /api/logs` | až 48 událostí s `ms` od startu a `message`. Zapnutá diagnostika zapisuje hlavičky příkazů a krátké odpovědi |
 | `POST /api/system/restart` | naplánuje restart |
 | `POST /api/system/factory-reset` | vyžaduje `{"confirm":"RESET ESP32"}`. Resetuje konfiguraci brány včetně přihlašovacího klíče a restartuje |
