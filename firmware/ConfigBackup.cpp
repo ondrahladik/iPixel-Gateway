@@ -1,11 +1,13 @@
 #include "ConfigManager.h"
 #include "ConfigFields.h"
+#include "NotificationData.h"
 #include <cstring>
 
 using namespace ConfigFields;
 
-void ConfigManager::backupTo(JsonObject doc, const Config& cfg) {
+void ConfigManager::backupTo(JsonObject doc, const Config& cfg, bool includeSecrets) {
     doc["schema"] = 1;
+    NotificationData::settingsTo(doc["notifications"].to<JsonObject>(), cfg.notifications, includeSecrets);
     doc["nextId"] = cfg.nextId;
     doc["address"] = cfg.address;
     doc["displayName"] = cfg.displayName;
@@ -22,6 +24,8 @@ bool ConfigManager::backupFrom(JsonObjectConst doc, Config& cfg) {
     if (doc["schema"] != 1) return false;
     auto screens = doc["screens"].as<JsonArrayConst>();
     if (!screens.size() || screens.size() > MaxScreens) return false;
+    if (!doc["notifications"].isNull() &&
+        !NotificationData::settingsFrom(doc["notifications"].as<JsonObjectConst>(), cfg.notifications)) return false;
     cfg.screenCount = 0;
     uint32_t maxId = 0;
     for (JsonObjectConst item : screens) {

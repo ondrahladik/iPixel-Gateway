@@ -13,6 +13,7 @@ void TextScreen::begin(const ScreenConfig& settings, uint32_t now) {
     config = &settings;
     last = now;
     phase = 0;
+    passesCompleted = 0;
     bold = settings.font == ScreenFont::Bold;
     scale = settings.scale ? settings.scale : (FontManager::measure(settings.text, 2, bold) <= Frame::width ? 2 : 1);
     const int width = FontManager::measure(settings.text, scale, bold);
@@ -27,7 +28,10 @@ void TextScreen::update(uint32_t now, const std::tm*) {
     // Position follows elapsed time. BLE may skip intermediate frames without slowing the text.
     const uint64_t pause = uint64_t(config->pauseMs) * config->speed;
     const uint64_t cycle = uint64_t(period) * 1000 + pause;
-    phase = (phase + uint64_t(now - last) * config->speed) % cycle;
+    const uint64_t total = phase + uint64_t(now - last) * config->speed;
+    const uint64_t completed = total / cycle;
+    passesCompleted = completed >= UINT32_MAX - passesCompleted ? UINT32_MAX : passesCompleted + completed;
+    phase = total % cycle;
     last = now;
     const int position = phase > pause ? (phase - pause) / 1000 : 0;
     x = config->reverseScroll ? position : -position;

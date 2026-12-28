@@ -52,6 +52,7 @@ WebServerManager::WebServerManager(ConfigManager& cfg, WiFiManager& network, BLE
     : config(cfg), wifi(network), ble(bt), time(ntp), screens(screen), log(logger), system(sys) {}
 
 bool WebServerManager::begin() {
+    if (!notifications.begin()) log.add("Inicializace notifikací selhala");
     mutex = xSemaphoreCreateMutex();
     if (!mutex) return false;
     httpd_config_t options = HTTPD_DEFAULT_CONFIG();
@@ -93,6 +94,8 @@ void WebServerManager::tick(uint32_t now) {
     const char* station = activeIndex >= 0 && cfg.screens[activeIndex].weather && !pattern
         ? cfg.screens[activeIndex].station : nullptr;
     weather.poll(station, online, now);
+    NotificationMessage incoming;
+    if (!pattern && notifications.take(incoming)) screens.notify(incoming, now);
     const auto wx = weather.status(now);
     screens.setWeather(wx.reading, wx.station);
     const auto fallback = weatherFallback.select(cfg, pattern ? 0 : screens.active(), wx.station,
@@ -102,6 +105,8 @@ void WebServerManager::tick(uint32_t now) {
         ble.publish(screens.frame(), screens.scrolling() || screens.animating());
     ble.setAutoOff(!pattern && screens.fallbackOff());
     ble.setNative(pattern ? nullptr : screens.nativeText());
+    const auto bleState = ble.status();
+    screens.nativeConfirmed(bleState.native, bleState.ready && !bleState.inFlight, now);
     if (mutex) xSemaphoreGive(mutex);
 }
 

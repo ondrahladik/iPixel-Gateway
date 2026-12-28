@@ -1,4 +1,5 @@
 #include "WebServerManager.h"
+#include "NotificationData.h"
 
 namespace {
 constexpr char screenBase[] = "/api/screens";
@@ -126,6 +127,24 @@ void WebServerManager::playlistRoute(httpd_method_t method, const String& uri, J
 }
 
 void WebServerManager::route(httpd_method_t method, const String& uri, JsonObjectConst data, Reply& reply) {
+    if (uri == "/api/notifications" || uri == "/api/notifications/config") {
+        const auto& cfg = config.get();
+        if (method == HTTP_GET && uri == "/api/notifications/config") {
+            NotificationData::settingsTo(reply.json.to<JsonObject>(), cfg.notifications);
+        } else if (method == HTTP_PUT && uri == "/api/notifications/config") {
+            staging = cfg;
+            if (!NotificationData::settingsFrom(data, staging.notifications))
+                reply.error(422, "notifications", "Neplatné nastavení notifikací.");
+            else commit(reply);
+        } else if (method == HTTP_POST && uri == "/api/notifications") {
+            if (!cfg.notifications.webhookEnabled) { reply.error(409, "webhook_disabled", "Webhook je vypnutý."); return; }
+            if (pattern) { reply.error(409, "pattern", "Nejdřív ukončete testovací vzor."); }
+            else if (!notifications.submit(data, cfg.notifications))
+                reply.error(422, "message", "Neplatná zpráva nebo služba není dostupná.");
+            else { reply.code = 202; reply.json["ok"] = true; }
+        } else reply.error(405, "method", "Nepodporovaná metoda.");
+        return;
+    }
     if (uri == screenBase || uri.startsWith("/api/screens/")) {
         screensRoute(method, uri, data, reply);
         return;
@@ -234,7 +253,7 @@ void WebServerManager::route(httpd_method_t method, const String& uri, JsonObjec
         pattern = false;
         screens.playlist.stop();
         if (uri.endsWith("/clear")) {
-            screens.clear();
+            screens.clear(millis());
             snapshot.clear(0);
             ble.publish(snapshot);
         } else {

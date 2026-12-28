@@ -45,6 +45,20 @@ struct ScheduleEntry {
     uint32_t seconds = 10;
 };
 
+struct NotificationSettings {
+    bool webhookEnabled = true;
+    uint16_t duration = 10, passes = 1;
+    bool endOnPasses = false;
+    uint32_t color = 0xffffff, background = 0;
+    ScreenFont font = ScreenFont::Classic;
+    uint8_t speed = 16, align = 1;
+    bool scroll = false, autoScroll = true, lowercase = true, nativeScroll = false, reverseScroll = false;
+    uint8_t scale = 0;
+    TextEffect textEffect = TextEffect::None;
+    uint32_t effectColor = 0x00aaff;
+    uint16_t pauseMs = 0;
+};
+
 struct Config {
     char hostname[33] = "ipixel-gateway";
     char ntp[97] = "pool.ntp.org";
@@ -53,6 +67,7 @@ struct Config {
     uint8_t addressType = 0, brightness = 35, screenCount = 1, entryCount = 0;
     bool enabled = true, power = true, repeat = true, debug = false, repairPixels = false;
     uint32_t active = 1, nextId = 2;
+    NotificationSettings notifications;
     ScreenConfig screens[MaxScreens]{};
     PlaylistEntry entries[MaxEntries]{};
     ScheduleEntry schedule[MaxEntries]{};
@@ -83,7 +98,7 @@ public:
     static bool settingsFrom(JsonObjectConst object, Config& config);
     static void settingsTo(JsonObject object, const Config& config);
     static bool macValid(const char* value);
-    static void backupTo(JsonObject object, const Config& config);
+    static void backupTo(JsonObject object, const Config& config, bool includeSecrets = false);
     static bool backupFrom(JsonObjectConst object, Config& config);
 private:
 #ifdef ARDUINO

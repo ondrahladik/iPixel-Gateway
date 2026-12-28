@@ -4,20 +4,24 @@
 #include "TextScreen.h"
 #include "WeatherScreen.h"
 #include "PlaylistManager.h"
+#include "NotificationData.h"
 
 class ScreenManager {
 public:
     void activate(const Config& cfg, uint32_t id, uint32_t now, Transition effect = Transition::None);
     void weatherFallback(const ScreenConfig* clock, bool off, uint32_t now);
-    bool fallbackOff() const { return fallbackOffMode && !blank; }
-    void clear() { blank = true; due = true; effect = Transition::None; }
+    void notify(const NotificationMessage& message, uint32_t now);
+    void nativeConfirmed(bool confirmed, bool ready, uint32_t now);
+    bool fallbackOff() const { return fallbackOffMode && !blank && !notificationActive; }
+    void clear(uint32_t now) { blank = true; notificationActive = false; syncPause(now); due = true; effect = Transition::None; }
     bool tick(const Config& cfg, uint32_t now, const std::tm* time);
-    bool scrolling() const { return !blank && screen == &text && text.isScrolling(); }
+    bool scrolling() const { return !blank && (notificationActive ? noticeText.isScrolling() : screen == &text && text.isScrolling()); }
     bool animating() const { return effect != Transition::None; }
     const ScreenConfig* nativeText() const {
         // Some panels ignore the native text background. RGB rendering preserves it.
-        return scrolling() && !animating() && selected && selected->nativeScroll &&
-               selected->background == 0 && selected->pauseMs == 0 ? selected : nullptr;
+        const ScreenConfig* text = notificationActive ? &notice.screen : selected;
+        return (notificationActive || (!fallbackClock && !fallbackOffMode)) && scrolling() && !animating() &&
+               text && text->nativeScroll && text->background == 0 && text->pauseMs == 0 ? text : nullptr;
     }
     uint32_t active() const { return id; }
     const Frame& frame() const { return current; }
@@ -25,7 +29,11 @@ public:
     PlaylistManager playlist;
 private:
     const ScreenConfig* fallbackClock = nullptr;
-    uint32_t fallbackStarted = 0;
+    NotificationMessage notice;
+    TextScreen noticeText;
+    uint32_t noticeStarted = 0, pauseStarted = 0;
+    bool notificationActive = false, paused = false, noticePriorBlank = false, nativePassReady = false;
+    void syncPause(uint32_t now);
     bool fallbackOffMode = false;
     ClockScreen clock;
     TextScreen text;

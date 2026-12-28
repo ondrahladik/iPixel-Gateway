@@ -701,6 +701,71 @@ async function logs() {
 }
 $('refresh-logs').onclick = event => perform(logs, event.currentTarget);
 $('preview-mode').onchange = () => perform(preview);
+const notificationForm = $('notification-config');
+function notificationSettings() {
+  const f = notificationForm.elements;
+  return {webhookEnabled: f.webhookEnabled.value === 'true',
+    duration: Number(f.duration.value), endMode: f.endMode.value, passes: Number(f.passes.value),
+    color: parseInt(f.color.value.slice(1), 16),
+    background: parseInt(f.background.value.slice(1), 16), font: f.font.value,
+    align: Number(f.align.value), speed: Number(f.speed.value), scroll: f.scroll.value === 'true',
+    scale: Number(f.scale.value), lowercase: f.lowercase.value === 'true',
+    autoScroll: f.autoScroll.value === 'true', nativeScroll: f.nativeScroll.value === 'true',
+    reverseScroll: f.reverseScroll.value === 'true', pauseMs: Number(f.pauseMs.value),
+    textEffect: f.textEffect.value, effectColor: parseInt(f.effectColor.value.slice(1), 16)};
+}
+async function loadNotifications() {
+  const s = await api('/api/notifications/config');
+  const f = notificationForm.elements;
+  for (const key of ['webhookEnabled','duration','endMode','passes','font','align','speed','scroll','scale','lowercase','autoScroll','nativeScroll','reverseScroll','pauseMs','textEffect'])
+    f[key].value = String(s[key]);
+  f.color.value = colorHex(s.color); f.background.value = colorHex(s.background);
+  f.effectColor.value = colorHex(s.effectColor);
+  syncNotificationOptions();
+}
+function syncNotificationOptions() {
+  const f = notificationForm.elements;
+  const locked = f.nativeScroll.value === 'true';
+  if (locked && !f.background.disabled) {
+    f.background.dataset.previous = f.background.value;
+    f.background.value = '#000000';
+  } else if (!locked && f.background.disabled && f.background.dataset.previous) {
+    f.background.value = f.background.dataset.previous;
+  }
+  f.background.disabled = locked;
+  $('notification-effect-color').hidden = f.textEffect.value !== 'gradient';
+  const byPasses = f.endMode.value === 'passes';
+  $('notification-passes').hidden = !byPasses;
+  $('notification-passes-help').hidden = !byPasses;
+}
+notificationForm.elements.endMode.addEventListener('change', syncNotificationOptions);
+notificationForm.elements.nativeScroll.addEventListener('change', syncNotificationOptions);
+notificationForm.elements.textEffect.addEventListener('change', syncNotificationOptions);
+notificationForm.onsubmit = event => {
+  event.preventDefault();
+  perform(async () => {
+    await api('/api/notifications/config', 'PUT', notificationSettings());
+    await loadNotifications(); notice('Nastavení notifikací uloženo.');
+  }, event.submitter);
+};
+$('notification-json').onclick = () => {
+  const s = notificationSettings();
+  $('notification-payload').value = JSON.stringify({message: $('notification-message').value,
+    duration: s.duration, endMode: s.endMode, passes: s.passes,
+    color: s.color, background: s.background, font: s.font,
+    speed: s.speed, align: s.align, scroll: s.scroll, scale: s.scale, lowercase: s.lowercase,
+    autoScroll: s.autoScroll, nativeScroll: s.nativeScroll, reverseScroll: s.reverseScroll,
+    pauseMs: s.pauseMs, textEffect: s.textEffect, effectColor: s.effectColor}, null, 2);
+};
+$('notification-test').onsubmit = event => {
+  event.preventDefault();
+  perform(async () => {
+    let data;
+    try { data = JSON.parse($('notification-payload').value); }
+    catch { throw new Error('Neplatný JSON.'); }
+    await api('/api/notifications', 'POST', data); notice('Zpráva odeslána.');
+  }, event.submitter);
+};
 async function view(name) {
   model.view = name;
   nodes('.view').forEach(section => { section.hidden = true; });
@@ -711,6 +776,7 @@ async function view(name) {
   if (name === 'screens' || name === 'playlist' || name === 'settings') await loadScreens();
   if (name === 'playlist') await loadPlaylist();
   if (name === 'settings') await loadSettings();
+  if (name === 'notifications') await loadNotifications();
   if (name === 'display') await devices();
   if (name === 'diagnostics') await logs();
   if (model.view !== name) return;

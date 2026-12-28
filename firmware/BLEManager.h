@@ -55,9 +55,9 @@ private:
     Status shared, worker;
     Device found[MaxDevices]{};
     size_t count = 0;
-    Frame wanted, confirmed, sending, blank;
+    Frame wanted, confirmed, sending;
     ScreenConfig nativeSettings;
-    uint32_t nativeRevision = 0, nativeSent = 0, nativeRejected = 0;
+    uint32_t nativeRevision = 0, nativeSent = 0, nativeRejected = 0, nativePublishedRevision = 0;
     bool autoOff = false;
     bool nativeWanted = false;
     uint32_t generation = 0, confirmedId = 0;

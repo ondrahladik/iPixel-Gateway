@@ -9,7 +9,7 @@ using namespace ConfigFields;
 namespace {
 String encode(const Config& cfg) {
     JsonDocument doc;
-    ConfigManager::backupTo(doc.to<JsonObject>(), cfg);
+    ConfigManager::backupTo(doc.to<JsonObject>(), cfg, true);
     String result;
     if (!doc.overflowed()) serializeJson(doc, result);
     return result;

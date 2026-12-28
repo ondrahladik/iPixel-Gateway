@@ -12,6 +12,8 @@ void ScreenManager::activate(const Config& cfg, uint32_t requested, uint32_t now
     } else effect = Transition::None;
     fallbackClock = nullptr;
     fallbackOffMode = false;
+    notificationActive = false;
+    syncPause(now);
     const auto& item = cfg.screens[index];
     selected = &item;
     id = item.id;
@@ -24,14 +26,50 @@ void ScreenManager::activate(const Config& cfg, uint32_t requested, uint32_t now
 
 void ScreenManager::weatherFallback(const ScreenConfig* clock, bool off, uint32_t now) {
     if (fallbackClock == clock && fallbackOffMode == off) return;
-    const bool wasFallback = fallbackClock || fallbackOffMode;
-    const bool isFallback = clock || off;
-    if (!wasFallback && isFallback) fallbackStarted = now;
-    if (wasFallback && !isFallback && playlist.running()) playlist.shiftTime(now - fallbackStarted);
+
     fallbackClock = clock;
     fallbackOffMode = off;
+    syncPause(now);
     effect = Transition::None;
     due = true;
+}
+
+void ScreenManager::syncPause(uint32_t now) {
+    const bool hold = notificationActive || fallbackClock || fallbackOffMode;
+    if (!paused && hold) pauseStarted = now;
+    if (paused && !hold && playlist.running()) playlist.shiftTime(now - pauseStarted);
+    paused = hold;
+}
+
+void ScreenManager::notify(const NotificationMessage& message, uint32_t now) {
+    if (!notificationActive) noticePriorBlank = blank;
+    notice = message;
+    noticeText.begin(notice.screen, now);
+    noticeStarted = now;
+    nativePassReady = false;
+    notificationActive = true;
+    syncPause(now);
+    effect = Transition::None;
+    blank = false;
+    due = true;
+}
+
+void ScreenManager::nativeConfirmed(bool confirmed, bool ready, uint32_t now) {
+    if (!notificationActive || !notice.endOnPasses || !nativeText() || nativePassReady) return;
+    if (confirmed) {
+        nativePassReady = true;
+        noticeStarted = now;
+        noticeText.begin(notice.screen, now);
+        due = true;
+    } else if (!ready) {
+        // A disconnected or busy panel has not yet had a chance to accept this command.
+        noticeStarted = now;
+    } else if (now - noticeStarted >= 10000) {
+        // If native text was not accepted, return to the RGB path.
+        notice.screen.nativeScroll = false;
+        noticeText.begin(notice.screen, now);
+        due = true;
+    }
 }
 
 void ScreenManager::advancePlaylist(const Config& cfg, uint32_t now, const std::tm* time) {
@@ -90,6 +128,28 @@ bool ScreenManager::stepTransition(uint32_t now) {
 }
 
 bool ScreenManager::tick(const Config& cfg, uint32_t now, const std::tm* time) {
+    const bool waitNative = notificationActive && notice.endOnPasses && nativeText() && !nativePassReady;
+    if (notificationActive && notice.endOnPasses && !waitNative) noticeText.update(now, time);
+    const bool countPasses = notificationActive && notice.endOnPasses && noticeText.isScrolling();
+    if (notificationActive && !waitNative &&
+        (countPasses ? noticeText.completedPasses() >= notice.passes :
+                       now - noticeStarted >= notice.durationMs)) {
+        notificationActive = false;
+        blank = noticePriorBlank;
+        syncPause(now);
+        due = true;
+    }
+    if (notificationActive) {
+        if (!due && now - last < noticeText.intervalMs()) return false;
+        last = now;
+        const bool forced = due;
+        due = false;
+        if (!waitNative) noticeText.update(now, time);
+        noticeText.render(candidate);
+        if (candidate == current) return forced;
+        current = candidate;
+        return true;
+    }
     if (!fallbackClock && !fallbackOffMode) advancePlaylist(cfg, now, time);
     if (!blank && (fallbackClock || fallbackOffMode)) {
         if (!due && now - last < 100) return false;

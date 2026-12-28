@@ -9,6 +9,7 @@
 #include "WeatherScreen.h"
 #include "WeatherPolicy.h"
 #include "WeatherFallback.h"
+#include "NotificationData.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -108,7 +109,7 @@ static void playlistTest() {
     manager.activate(cfg, cfg.active, 0);
     assert(manager.tick(cfg, 0, nullptr));
     assert(!manager.tick(cfg, 100, nullptr));
-    manager.clear();
+    manager.clear(100);
     assert(manager.tick(cfg, 110, nullptr) && manager.frame() == Frame{});
     manager.activate(cfg, cfg.active, 120);
     assert(manager.tick(cfg, 120, nullptr) && !(manager.frame() == Frame{}));
@@ -409,6 +410,112 @@ static void validationTest() {
     puts("Validátory API: nastavení, POSIX TZ, obrazovky, playlist a MAC: OK");
 }
 
+static void notificationTest() {
+    NotificationSettings defaults;
+    NotificationMessage message;
+    JsonDocument doc;
+    assert(!deserializeJson(doc, R"({"message":"Teplota","duration":25,"color":16711680,"scroll":true,"font":"bold"})"));
+    assert(NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    assert(message.durationMs == 25000 && message.screen.color == 0xff0000 &&
+           message.screen.scroll && message.screen.font == ScreenFont::Bold);
+    doc["duration"] = 0;
+    assert(!NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    doc["duration"] = 1;
+    doc["color"] = -1;
+    assert(!NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    assert(!deserializeJson(doc, R"({"message":"Test"})"));
+    assert(NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    assert(message.durationMs == 10000);
+    assert(message.screen.lowercase && message.screen.autoScroll && !message.screen.nativeScroll);
+    assert(!deserializeJson(doc, R"({"message":"Test","scale":2,"lowercase":false,"autoScroll":false,"nativeScroll":true,"reverseScroll":true,"pauseMs":0,"textEffect":"gradient","effectColor":65280,"background":123})"));
+    assert(NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    assert(message.screen.scale == 2 && !message.screen.lowercase && !message.screen.autoScroll &&
+           message.screen.nativeScroll && message.screen.reverseScroll && message.screen.background == 0 &&
+           message.screen.effectColor == 65280 && message.screen.textEffect == TextEffect::Gradient);
+    doc["pauseMs"] = 5001;
+    assert(!NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    doc["pauseMs"] = 0; doc["textEffect"] = "invalid";
+    assert(!NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    doc["textEffect"] = "rainbow"; doc["scroll"] = true;
+    assert(NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    ScreenManager nativeScreen;
+    Config nativeConfig;
+    nativeScreen.activate(nativeConfig, 1, 0);
+    nativeScreen.notify(message, 1);
+    assert(nativeScreen.nativeText() && nativeScreen.nativeText()->reverseScroll);
+    Config cfg;
+    cfg.notifications.duration = 25;
+    cfg.notifications.scale = 2; cfg.notifications.autoScroll = false;
+    cfg.notifications.reverseScroll = true; cfg.notifications.pauseMs = 321;
+    cfg.notifications.textEffect = TextEffect::Rainbow;
+    ConfigManager::backupTo(doc.to<JsonObject>(), cfg);
+    Config restored;
+    assert(ConfigManager::backupFrom(doc.as<JsonObjectConst>(), restored));
+    assert(restored.notifications.duration == 25 && restored.notifications.scale == 2 &&
+           !restored.notifications.autoScroll && restored.notifications.reverseScroll &&
+           restored.notifications.pauseMs == 321 && restored.notifications.textEffect == TextEffect::Rainbow);
+    ConfigManager::backupTo(doc.to<JsonObject>(), restored);
+    assert(doc["notifications"]["duration"] == 25);
+    doc["notifications"].remove("endMode");
+    doc["notifications"].remove("passes");
+    Config oldConfig;
+    assert(ConfigManager::backupFrom(doc.as<JsonObjectConst>(), oldConfig));
+    assert(!oldConfig.notifications.endOnPasses && oldConfig.notifications.passes == 1);
+    assert(!deserializeJson(doc, R"({"message":"Test"})"));
+    assert(NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    ScreenManager screens;
+    screens.activate(cfg, 1, 0);
+    screens.tick(cfg, 0, nullptr);
+    const Frame original = screens.frame();
+    screens.notify(message, 100);
+    screens.tick(cfg, 100, nullptr);
+    assert(screens.active() == 1 && !(screens.frame() == original));
+    screens.tick(cfg, 10100, nullptr);
+    assert(screens.frame() == original);
+    screens.clear(10200);
+    screens.tick(cfg, 10200, nullptr);
+    const Frame blank = screens.frame();
+    screens.notify(message, 10300);
+    screens.tick(cfg, 10300, nullptr);
+    screens.tick(cfg, 20300, nullptr);
+    assert(screens.frame() == blank);
+    assert(!deserializeJson(doc, R"({"message":"Test","scroll":true,"speed":100,"passes":2,"nativeScroll":true})"));
+    assert(NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    assert(message.endOnPasses && message.passes == 2);
+    ScreenManager passScreen;
+    passScreen.activate(cfg, 1, 0);
+    passScreen.tick(cfg, 0, nullptr);
+    const Frame before = passScreen.frame();
+    passScreen.notify(message, 100);
+    assert(passScreen.nativeText() && passScreen.nativeText()->nativeScroll);
+    passScreen.tick(cfg, 2020, nullptr);
+    assert(!(passScreen.frame() == before));
+    passScreen.tick(cfg, 5000, nullptr);
+    assert(!(passScreen.frame() == before));
+    passScreen.nativeConfirmed(false, false, 5000);
+    assert(passScreen.nativeText());
+    passScreen.nativeConfirmed(true, true, 5000);
+    passScreen.tick(cfg, 6919, nullptr);
+    assert(!(passScreen.frame() == before));
+    passScreen.tick(cfg, 6920, nullptr);
+    assert(passScreen.frame() == before);
+    message.screen.background = 0x101010;
+    passScreen.notify(message, 7000);
+    assert(!passScreen.nativeText());
+    passScreen.tick(cfg, 7000, nullptr);
+    passScreen.tick(cfg, 8920, nullptr);
+    assert(passScreen.frame() == before);
+    doc["passes"] = 0;
+    assert(!NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    assert(!deserializeJson(doc, R"({"message":"Test","passes":1,"speed":0,"duration":2})"));
+    assert(NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    passScreen.notify(message, 3000);
+    passScreen.tick(cfg, 3000, nullptr);
+    passScreen.tick(cfg, 5000, nullptr);
+    assert(passScreen.frame() == before);
+    puts("Notifikace: validace, průchody, záloha a návrat: OK");
+}
+
 static void weatherFallbackTest() {
     Config cfg;
     cfg.screenCount = 2;
@@ -524,4 +631,5 @@ int main() {
     validationTest();
     weatherTest();
     weatherFallbackTest();
+    notificationTest();
 }

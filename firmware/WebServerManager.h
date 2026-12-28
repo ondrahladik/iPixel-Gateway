@@ -7,6 +7,7 @@
 #include "WiFiManager.h"
 #include "WeatherClient.h"
 #include "WeatherFallback.h"
+#include "NotificationService.h"
 
 class WebServerManager {
 public:
@@ -42,6 +43,7 @@ private:
     Frame snapshot;
     WeatherClient weather;
     WeatherFallback weatherFallback;
+    NotificationService notifications;
     SemaphoreHandle_t mutex = nullptr;
     httpd_handle_t server = nullptr;
     bool wifiWasOnline = false, pattern = false;

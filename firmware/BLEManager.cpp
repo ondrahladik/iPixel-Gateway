@@ -67,6 +67,7 @@ BLEManager::Status BLEManager::status() {
     if (!mutex) return {};
     Lock lock(mutex);
     Status out = shared;
+    out.native = out.native && nativeWanted && nativePublishedRevision == nativeRevision;
     out.scanning = out.scanning || scanRequest;
     out.desiredId = generation;
     out.confirmedId = confirmedId;
@@ -143,6 +144,7 @@ void BLEManager::updateStatus() {
     worker.scanning = scanner->isScanning();
     Lock lock(mutex);
     shared = worker;
+    nativePublishedRevision = nativeSent;
 }
 
 void BLEManager::state(const char* value) {
@@ -265,7 +267,10 @@ bool BLEManager::takeover(const Control& settings) {
     }
     if (settings.power) {
         result = panel.power(true);
-        if (result == Result::Ok && !transfer(blank, 0, settings.repairPixels)) return false;
+        if (result == Result::Ok) {
+            sending.clear(0);
+            if (!transfer(sending, 0, settings.repairPixels)) return false;
+        }
         if (result == Result::Ok) result = panel.brightness(settings.brightness);
         if (result == Result::Ok) {
             uint32_t id;

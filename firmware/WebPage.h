@@ -23,7 +23,7 @@ inline constexpr char WebPage[] = R"WEB(<!doctype html>
 <nav id="tabs" aria-label="Správa brány">
   <button data-view="overview" aria-current="page">Přehled</button><button data-view="screens">Obrazovky</button>
   <button data-view="playlist">Sekvence</button><button data-view="display">Displej</button>
-  <button data-view="settings">Nastavení</button><button data-view="diagnostics">Diagnostika</button>
+  <button data-view="notifications">Notifikace</button><button data-view="settings">Nastavení</button><button data-view="diagnostics">Diagnostika</button>
 </nav>
 <section id="overview" class="view">
   <div class="heading"><h1>Přehled</h1><span id="display-status" class="state"></span></div>
@@ -119,6 +119,50 @@ inline constexpr char WebPage[] = R"WEB(<!doctype html>
       <div class="actions"><button id="power">Zapnout</button><button id="connect-saved">Připojit vybraný</button><button data-action="/api/ble/disconnect">Odpojit</button></div>
       <div class="actions"><button data-action="/api/display/clear">Vymazat obraz</button><button data-action="/api/display/resume">Obnovit obrazovku</button><button data-action="/api/display/reinitialize">Inicializovat BLE</button></div>
     </section>
+  </div>
+</section>
+<section id="notifications" class="view" hidden>
+  <h1>Notifikace</h1>
+  <div class="split">
+    <form id="notification-config" class="card form">
+      <h2>Výchozí vzhled</h2>
+      <label>Ukončení notifikace<select name="endMode"><option value="duration">Podle doby</option><option value="passes">Podle počtu průchodů</option></select></label>
+      <label id="notification-duration">Doba zobrazení (s)<input name="duration" type="number" min="1" max="3600" required></label>
+      <label id="notification-passes">Počet průchodů<input name="passes" type="number" min="1" max="100" required></label>
+      <p id="notification-passes-help" hidden>Při plynulém posunu v displeji se počet průchodů odhaduje podle rychlosti textu. Pokud se text neposouvá, použije se doba zobrazení.</p>
+      <div class="form-grid">
+        <label>Barva textu<input name="color" type="color"></label>
+        <label>Barva pozadí<input name="background" type="color"></label>
+        <label>Písmo<select name="font"><option value="classic">Klasické</option><option value="bold">Tučné</option></select></label>
+        <label>Zarovnání<select name="align"><option value="0">Vlevo</option><option value="1">Na střed</option><option value="2">Vpravo</option></select></label>
+        <label>Velikost<select name="scale"><option value="0">Automaticky</option><option value="1">Malá</option><option value="2">Velká</option></select></label>
+        <label>Rozlišovat malá písmena<select name="lowercase"><option value="true">Ano</option><option value="false">Ne</option></select></label>
+        <label>Barevný efekt<select name="textEffect"><option value="none">Jedna barva</option><option value="gradient">Přechod barev</option><option value="rainbow">Duha</option></select></label>
+        <label id="notification-effect-color">Koncová barva<input name="effectColor" type="color"></label>
+        <label>Posouvat vždy<select name="scroll"><option value="false">Ne</option><option value="true">Ano</option></select></label>
+        <label>Posouvat při přesahu<select name="autoScroll"><option value="true">Ano</option><option value="false">Ne</option></select></label>
+        <label>Směr posunu<select name="reverseScroll"><option value="false">Doleva</option><option value="true">Doprava</option></select></label>
+        <label>Pauza mezi průchody (ms)<input name="pauseMs" type="number" min="0" max="5000" required></label>
+        <label>Plynulý posun v displeji<select name="nativeScroll"><option value="false">Ne</option><option value="true">Ano</option></select></label>
+        <label>Rychlost (px/s)<input name="speed" type="number" min="0" max="120" required></label>
+      </div>
+      <button class="primary">Uložit nastavení</button>
+    </form>
+    <div class="stack">
+      <section class="card form">
+        <h2>Webhook</h2>
+        <label>Příjem webhooku<select form="notification-config" name="webhookEnabled"><option value="true">Zapnuto</option><option value="false">Vypnuto</option></select></label>
+        <p>Odesílejte JSON metodou POST na <code>/api/notifications</code> s hlavičkou Authorization obsahující Bearer klíč brány.</p>
+        <p>Volitelné hodnoty přepíší výchozí nastavení.</p>
+      </section>
+      <form id="notification-test" class="card form">
+        <h2>Odeslat zprávu</h2>
+        <label>Zpráva<input id="notification-message" maxlength="240"></label>
+        <button id="notification-json" type="button">Vytvořit JSON z nastavení</button>
+        <label>JSON<textarea id="notification-payload" rows="9" required>{"message":"Test"}</textarea></label>
+        <button class="primary">Odeslat na displej</button>
+      </form>
+    </div>
   </div>
 </section>
 <section id="settings" class="view" hidden>

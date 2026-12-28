@@ -25,6 +25,9 @@ async function main() {
         let playlist = { repeat: true, running: false, entries: [] };
         let settings = { hostname: 'ipixel-gateway', ntp: 'pool.ntp.org', tz: 'UTC0', brightness: 35,
             active: 1, debug: false, repairPixels: false };
+        let notifications = {webhookEnabled: true, duration: 10, endMode: 'duration', passes: 1, color: 16777215, background: 0,
+            font: 'classic', speed: 16, align: 1, scroll: false, scale: 0, lowercase: true,
+            autoScroll: true, nativeScroll: false, reverseScroll: false, pauseMs: 0, textEffect: 'none', effectColor: 43775};
         const frame = Buffer.alloc(4608);
         frame[0] = 255;
         const assets = {
@@ -33,6 +36,8 @@ async function main() {
             '/app.js': ['text/javascript; charset=utf-8', asset('WebScript', 'JS')]
         };
         const serverSource = fs.readFileSync(path.join(__dirname, '../firmware/WebServerManager.cpp'), 'utf8');
+        const firmwareVersion = fs.readFileSync(path.join(__dirname, '../firmware/SystemManager.h'), 'utf8')
+            .match(/version = "([0-9]+\.[0-9]+\.[0-9]+)"/)[1];
         const policy = serverSource.match(/"Content-Security-Policy", "([^"]+)"/)[1];
         await page.route('**/wxmet.cz/api/v1/stations', route => route.fulfill({
             headers: {'access-control-allow-origin': '*'}, json: [
@@ -54,7 +59,7 @@ async function main() {
                 return json({error: {code: 'unauthorized', message: 'Zadejte přístupový klíč.'}}, 401);
             requests.push([method, endpoint]);
             if (endpoint === '/api/status') return json({
-                version: '1.0.0', uptime: 100, freeHeap: 100000, minHeap: 80000, time: '14:35:08',
+                version: firmwareVersion, uptime: 100, freeHeap: 100000, minHeap: 80000, time: '14:35:08',
                 ntpSynced: true, active: 1, activeName: 'Hodiny', wifi: {connected: true, ip: '192.168.1.12'},
             });
             if (endpoint === '/api/weather') return json({source: 'esp32', httpCode: 200, networkError: 0});
@@ -118,6 +123,28 @@ async function main() {
                 }
                 return json(playlist);
             }
+            if (endpoint === '/api/notifications/config') {
+                if (method === 'PUT') {
+                    const data = req.postDataJSON();
+                    assert.equal(data.duration, 25);
+                    assert.equal(data.endMode, 'passes');
+                    assert.equal(data.passes, 3);
+                    assert.equal(data.webhookEnabled, true);
+                    assert.equal(data.scale, 2);
+                    assert.equal(data.reverseScroll, true);
+                    assert.equal(data.textEffect, 'gradient');
+                    assert.equal(data.effectColor, 0x00ff00);
+                    notifications = {...notifications, ...data};
+                    return json({ok: true});
+                }
+                return json(notifications);
+            }
+            if (endpoint === '/api/notifications' && method === 'POST') {
+                const data = req.postDataJSON();
+                assert.equal(data.message, 'Zpráva');
+                assert.equal(data.duration, 25);
+                return json({ok: true}, 202);
+            }
             if (endpoint === '/api/settings') {
                 if (method === 'PUT') {
                     settings = req.postDataJSON();
@@ -137,6 +164,7 @@ async function main() {
         await page.goto('http://ipixel-gateway.local/');
         await page.getByLabel('Přístupový klíč').fill(key);
         await page.getByRole('button', {name: 'Přihlásit', exact: true}).click();
+        await page.getByText(firmwareVersion, {exact: true}).waitFor();
         await page.getByText('Požadovaný #2 · potvrzený #1').waitFor();
         await page.locator('#preview-mode').selectOption({label: 'Potvrzený snímek'});
         await page.getByText('Potvrzený snímek #1').waitFor();
@@ -149,7 +177,7 @@ async function main() {
         assert.equal(await editIcon.textContent(), '');
         assert.equal(await editIcon.getAttribute('title'), 'Upravit');
         await page.getByRole('button', {name: 'Upravit', exact: true}).click();
-        await page.getByLabel('Písmo').selectOption('bitmap');
+        await page.locator('#screen-form [name=font]').selectOption('bitmap');
         await page.getByLabel('Stejná barva jako číslice').selectOption('false');
         await page.getByLabel('Barva dvojteček').fill('#00ff00');
         await Promise.all([
@@ -157,18 +185,18 @@ async function main() {
             page.getByRole('button', {name: 'Uložit obrazovku'}).click()
         ]);
         await page.getByRole('button', {name: 'Přidat obrazovku'}).click();
-        await page.getByLabel('Písmo').selectOption('bold');
+        await page.locator('#screen-form [name=font]').selectOption('bold');
         await page.locator('#screen-form [name=name]').fill('Vzkaz');
         await page.locator('#screen-form [name=text]').fill('Příliš žluťoučký kůň');
         await page.getByLabel('Rychlost (px/s, 0 = bez pohybu)').fill('120');
         const background = page.locator('#screen-form [name=background]');
         await background.fill('#123456');
-        await page.getByLabel('Plynulý posun v displeji').selectOption('true');
+        await page.locator('#screen-form [name=nativeScroll]').selectOption('true');
         assert(await background.isDisabled());
         assert.equal(await background.inputValue(), '#000000');
-        await page.getByLabel('Plynulý posun v displeji').selectOption('false');
+        await page.locator('#screen-form [name=nativeScroll]').selectOption('false');
         assert.equal(await background.inputValue(), '#123456');
-        await page.getByLabel('Plynulý posun v displeji').selectOption('true');
+        await page.locator('#screen-form [name=nativeScroll]').selectOption('true');
         await page.locator('#screen-form [name=textEffect]').selectOption('gradient');
         await page.locator('#screen-form [name=effectColor]').fill('#00aaff');
         await page.locator('#screen-form [name=reverseScroll]').selectOption('right');
@@ -232,6 +260,24 @@ async function main() {
             buffer: Buffer.from('{"schema":1}')});
         await page.locator('#backup-form button').click();
         await page.getByText('Konfigurace obnovena.').waitFor();
+
+        await page.getByRole('button', {name: 'Notifikace', exact: true}).click();
+        await page.locator('#notification-config [name=duration]').fill('25');
+        await page.locator('#notification-config [name=endMode]').selectOption('passes');
+        await page.locator('#notification-config [name=passes]').fill('3');
+        await page.locator('#notification-config [name=scale]').selectOption('2');
+        await page.locator('#notification-config [name=reverseScroll]').selectOption('true');
+        await page.locator('#notification-config [name=textEffect]').selectOption('gradient');
+        await page.locator('#notification-config [name=effectColor]').fill('#00ff00');
+        await page.locator('#notification-config [name=nativeScroll]').selectOption('true');
+        assert(await page.locator('#notification-config [name=background]').isDisabled());
+        await page.locator('#notification-config [name=nativeScroll]').selectOption('false');
+        await page.locator('#notification-config button').click();
+        await page.getByText('Nastavení notifikací uloženo.').waitFor();
+        await page.locator('#notification-message').fill('Zpráva');
+        await page.locator('#notification-json').click();
+        await page.locator('#notification-test button.primary').click();
+        await page.getByText('Zpráva odeslána.').waitFor();
 
         await page.getByRole('button', {name: 'Diagnostika', exact: true}).click();
         await page.getByText('BLE displej připraven', {exact: false}).waitFor();
