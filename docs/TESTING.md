@@ -10,6 +10,7 @@ Hostitelské testy pokrývají vykreslování, protokol, konfiguraci a webové r
 - Testy hodin kontrolují pixely pro `00:00:00`, `23:59:59`, `--:--:--`, bitmapovou jedničku a barvu i blikání dvojteček. Posun se testuje při rychlostech 0–120 px/s, nepravidelných intervalech a přetečení `millis()`.
 - Test časového pásma kontroluje převod času před a po obou přechodech v roce 2026. Na Windows používá python-dateutil.
 - Testy playlistu kontrolují zastavení, opakování, délku položek a přetečení `millis()`. Denní rozvrh se ověřuje při čekání na NTP, před první položkou a přes půlnoc. Testují se také mezisnímky prolnutí, posunu a setření.
+- Test notifikací kontroluje výchozí hodnoty, rozsahy JSON, zpětnou kompatibilitu zálohy a návrat na původní obrazovku. Webový test ověřuje nastavení a odeslání zprávy se simulovaným API.
 - Validátory REST API se testují pro nastavení, POSIX TZ, typ obrazovky, neplatný rozsah, neexistující ID, dobu položek a MAC.
 - Test webu používá Edge s šířkou 390 px a simulované API. Kontroluje přihlášení, náhledy, písmo, barvy dvojteček, český text, posun, sekvence, změnu pořadí, přechody, časové pásmo a log.
 
@@ -64,6 +65,8 @@ Před testem zaznamenejte typ ESP32, revizi MCU/BLE displeje, model, vyjednané 
 | Restart brány | Restartujte ESP32 z webu. Ověřte konfiguraci, vybraný panel, výchozí obrazovku, playlist a NTP. |
 | Zátěž HTTP a RF | Souběžně obnovujte oba náhledy a spouštějte sken při běžících hodinách. Sledujte prodlevy, volnou RAM, přenosové chyby a maximálně jeden čekající snímek. |
 | Autentizace a OTA | Spusťte `tests/api_check.py`. Přes OTA nahrajte vlastní správný `firmware.bin` pro danou desku a ověřte obnovení konfigurace. Neúplný přenos musí ponechat zaváděný oddíl beze změny. |
+| Webhook | Odešlete JSON přes POST. Ověřte dobu, barvy, obnovení sekvence a odmítnutí neplatného JSON. Sledujte volnou RAM. |
+| Nativní průchody notifikace | Na panelu s podporou nativního posunu odešlete notifikaci s `nativeScroll:true`, `scroll:true` a `passes:2`. Ověřte plynulý pohyb bez mezisnímků z brány a návrat na předchozí obrazovku po přibližně dvou průchodech. Porovnejte skutečný okamžik návratu s odhadem brány při různých rychlostech; displej nehlásí jednotlivé dokončené průchody. |
 | Běh 24 h | Střídejte hodiny a posouvající se text. Zachyťte uptime, minimum heapu, počet výpadků, počet znovupřipojení a dobu přenosu. Zkouška projde, pokud se ESP32 samovolně nerestartuje, heap nevykazuje setrvalý pokles a displej se po vloženém výpadku vrátí ke správnému obsahu. |
 
 Při nesouladu zapněte detailní log a zopakujte inicializaci a testovací vzor. Uložte hex notifikaci identifikace, oznámení verze, odpovědi na napájení, jas a `02 00`, současně vyjednané MTU a značku času. Pokud brána hlásí ACK, ale uložený program se po několika minutách vrací, porovnejte BLE záznam živého kreslení nebo odeslání obrázku z oficiální aplikace na témže panelu. Ověřte hlavičku a slot před jakoukoli změnou režimu. Při pořizování záznamu nepoužívejte mazání ani zápis do programových slotů.
