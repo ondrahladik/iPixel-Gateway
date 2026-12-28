@@ -1,4 +1,5 @@
 #include "WeatherClient.h"
+#include "WeatherFallback.h"
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <esp_heap_caps.h>
@@ -142,7 +143,7 @@ WeatherClient::Status WeatherClient::status(uint32_t now) {
     portENTER_CRITICAL(&mux);
     Status copy = state;
     copy.ageMs = success ? now - lastSuccess : 0;
-    copy.fresh = success && copy.ageMs < 1800000;
+    copy.fresh = success && copy.ageMs < WeatherFallback::Timeout;
     if (!copy.fresh) copy.reading = {};
     portEXIT_CRITICAL(&mux);
     return copy;

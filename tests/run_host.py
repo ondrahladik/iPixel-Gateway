@@ -9,7 +9,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / ".build" / "host"
 SOURCES = ("IPixelProtocol", "GraphicsEngine", "FontManager", "TextStyle", "NativeText", "ConfigBackup", "ClockScreen",
-           "TextScreen", "WeatherData", "WeatherScreen", "ScreenManager", "PlaylistManager", "ConfigValidation")
+           "TextScreen", "WeatherData", "WeatherScreen", "WeatherFallback", "ScreenManager", "PlaylistManager", "ConfigValidation")
 
 
 def validate_timezone():

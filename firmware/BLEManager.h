@@ -25,6 +25,7 @@ public:
     Status status();
     void publish(const Frame& frame, bool scrolling = false);
     void setNative(const ScreenConfig* settings);
+    void setAutoOff(bool off);
     bool snapshot(bool confirmed, Frame& dest, uint32_t& id);
 private:
     struct Control {
@@ -57,6 +58,7 @@ private:
     Frame wanted, confirmed, sending, blank;
     ScreenConfig nativeSettings;
     uint32_t nativeRevision = 0, nativeSent = 0, nativeRejected = 0;
+    bool autoOff = false;
     bool nativeWanted = false;
     uint32_t generation = 0, confirmedId = 0;
     bool scanRequest = false, haveConfirmed = false, scrollFrame = false;

@@ -40,7 +40,7 @@ Stavové kódy zahrnují 200, 201 (nová obrazovka), 202 (přijetí požadavku),
 
 ### wxmet.cz
 
-`GET /api/weather` vrací `station`, `busy`, `fresh`, `ageMs`, `httpCode` a hodnoty `temperature` (°C), `humidity` (%) a `pressure` (hPa). Chybějící nebo prošlé hodnoty jsou `null`. Kód `-1` značí selhání síťového požadavku a `-2` nedostatek paměti. Brána načítá data jen pro aktivní meteorologickou obrazovku. `fresh` označuje stáří úspěšného načtení do 30 minut, ne stáří měření na stanici.
+`GET /api/weather` vrací `station`, `busy`, `fresh`, `ageMs`, `httpCode` a hodnoty `temperature` (°C), `humidity` (%) a `pressure` (hPa). Chybějící nebo prošlé hodnoty jsou `null`. Kód `-1` značí selhání síťového požadavku a `-2` nedostatek paměti. Brána načítá data jen pro aktivní meteorologickou obrazovku. `fresh` označuje stáří úspěšného načtení do 60 minut, ne stáří měření na stanici. Po vypršení platnosti brána zobrazí hodiny nebo dočasně vypne displej, pokud hodiny nejsou nakonfigurované.
 
 Odpověď obsahuje také `source` (`none`, `esp32`), `networkError`, `heapBefore`, `largestBlock`, `requiredHeap` a `stackFree`. Velikosti jsou v bajtech. Měření načítá ESP32 samostatně.
 

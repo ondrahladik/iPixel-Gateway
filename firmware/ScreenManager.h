@@ -8,6 +8,8 @@
 class ScreenManager {
 public:
     void activate(const Config& cfg, uint32_t id, uint32_t now, Transition effect = Transition::None);
+    void weatherFallback(const ScreenConfig* clock, bool off, uint32_t now);
+    bool fallbackOff() const { return fallbackOffMode && !blank; }
     void clear() { blank = true; due = true; effect = Transition::None; }
     bool tick(const Config& cfg, uint32_t now, const std::tm* time);
     bool scrolling() const { return !blank && screen == &text && text.isScrolling(); }
@@ -22,6 +24,9 @@ public:
     void setWeather(const WeatherReading& reading, const char* station) { weather.setReading(reading, station); }
     PlaylistManager playlist;
 private:
+    const ScreenConfig* fallbackClock = nullptr;
+    uint32_t fallbackStarted = 0;
+    bool fallbackOffMode = false;
     ClockScreen clock;
     TextScreen text;
     WeatherScreen weather;

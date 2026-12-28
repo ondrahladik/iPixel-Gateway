@@ -13,6 +13,10 @@ public:
     bool selectCombined(const ScheduleEntry* items, size_t count, int32_t secondOfDay, uint32_t now);
     void stop() { playing = false; overridePosition = NoPosition; }
     bool advance(size_t count, bool repeat, uint16_t seconds, uint32_t now, bool holdAtEnd = false);
+    void shiftTime(uint32_t duration) {
+        started += duration;
+        if (overridePosition != NoPosition) pausedAt += duration;
+    }
     size_t index() const { return position; }
     size_t overrideIndex() const { return overridePosition; }
     bool running() const { return playing; }

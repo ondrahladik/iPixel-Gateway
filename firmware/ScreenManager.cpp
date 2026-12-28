@@ -10,6 +10,8 @@ void ScreenManager::activate(const Config& cfg, uint32_t requested, uint32_t now
         transitionStart = now;
         transitionMs = cfg.transitionMs;
     } else effect = Transition::None;
+    fallbackClock = nullptr;
+    fallbackOffMode = false;
     const auto& item = cfg.screens[index];
     selected = &item;
     id = item.id;
@@ -17,6 +19,18 @@ void ScreenManager::activate(const Config& cfg, uint32_t requested, uint32_t now
              item.clock ? static_cast<Screen*>(&clock) : static_cast<Screen*>(&text);
     screen->begin(item, now);
     blank = false;
+    due = true;
+}
+
+void ScreenManager::weatherFallback(const ScreenConfig* clock, bool off, uint32_t now) {
+    if (fallbackClock == clock && fallbackOffMode == off) return;
+    const bool wasFallback = fallbackClock || fallbackOffMode;
+    const bool isFallback = clock || off;
+    if (!wasFallback && isFallback) fallbackStarted = now;
+    if (wasFallback && !isFallback && playlist.running()) playlist.shiftTime(now - fallbackStarted);
+    fallbackClock = clock;
+    fallbackOffMode = off;
+    effect = Transition::None;
     due = true;
 }
 
@@ -76,7 +90,18 @@ bool ScreenManager::stepTransition(uint32_t now) {
 }
 
 bool ScreenManager::tick(const Config& cfg, uint32_t now, const std::tm* time) {
-    advancePlaylist(cfg, now, time);
+    if (!fallbackClock && !fallbackOffMode) advancePlaylist(cfg, now, time);
+    if (!blank && (fallbackClock || fallbackOffMode)) {
+        if (!due && now - last < 100) return false;
+        last = now;
+        const bool forced = due;
+        due = false;
+        if (fallbackOffMode) candidate.clear(0);
+        else ClockScreen::draw(candidate, time, *fallbackClock);
+        if (candidate == current) return forced;
+        current = candidate;
+        return true;
+    }
     if (animating()) {
         if (due) {
             screen->update(now, time);

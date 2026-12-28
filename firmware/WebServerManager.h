@@ -6,6 +6,7 @@
 #include "TimeManager.h"
 #include "WiFiManager.h"
 #include "WeatherClient.h"
+#include "WeatherFallback.h"
 
 class WebServerManager {
 public:
@@ -40,6 +41,7 @@ private:
     Config staging;
     Frame snapshot;
     WeatherClient weather;
+    WeatherFallback weatherFallback;
     SemaphoreHandle_t mutex = nullptr;
     httpd_handle_t server = nullptr;
     bool wifiWasOnline = false, pattern = false;

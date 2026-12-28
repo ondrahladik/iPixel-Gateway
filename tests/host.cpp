@@ -8,6 +8,7 @@
 #include "ScreenManager.h"
 #include "WeatherScreen.h"
 #include "WeatherPolicy.h"
+#include "WeatherFallback.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -408,6 +409,46 @@ static void validationTest() {
     puts("Validátory API: nastavení, POSIX TZ, obrazovky, playlist a MAC: OK");
 }
 
+static void weatherFallbackTest() {
+    Config cfg;
+    cfg.screenCount = 2;
+    cfg.screens[1].id = 2;
+    cfg.screens[1].clock = false;
+    cfg.screens[1].weather = true;
+    strcpy(cfg.screens[1].station, "0565");
+    WeatherFallback fallback;
+    constexpr uint32_t limit = WeatherFallback::Timeout;
+    auto d = fallback.select(cfg, 2, "0565", false, 0, 100);
+    assert(!d.clock && !d.off);
+    d = fallback.select(cfg, 2, "0565", false, 0, 100 + limit);
+    assert(d.clock == &cfg.screens[0] && !d.off);
+    d = fallback.select(cfg, 2, "0565", true, 0, 101 + limit);
+    assert(!d.clock && !d.off);
+    cfg.screens[0].clock = false;
+    d = fallback.select(cfg, 2, "0565", false, 0, 101 + 2 * limit);
+    assert(!d.clock && d.off);
+    d = fallback.select(cfg, 2, "other", true, 0, 102 + 2 * limit);
+    assert(d.off);
+    d = fallback.select(cfg, 2, "0565", true, 0, 103 + 2 * limit);
+    assert(!d.clock && !d.off);
+    cfg.screens[0].clock = true;
+    cfg.entryCount = 2;
+    cfg.entries[0] = {2, 10};
+    cfg.entries[1] = {1, 10};
+    ScreenManager screens;
+    screens.activate(cfg, 2, 100);
+    screens.playlist.start(2, 100);
+    screens.weatherFallback(&cfg.screens[0], false, 200);
+    screens.tick(cfg, 20200, nullptr);
+    assert(screens.active() == 2);
+    screens.weatherFallback(nullptr, false, 20200);
+    screens.tick(cfg, 21000, nullptr);
+    assert(screens.active() == 2);
+    screens.tick(cfg, 30100, nullptr);
+    assert(screens.active() == 1);
+    puts("WXMET: náhradní hodiny, zhasnutí a obnova: OK");
+}
+
 static void weatherTest() {
     assert(!WeatherPolicy::enoughMemory(7 * 1024, 6 * 1024));
     assert(!WeatherPolicy::enoughMemory(12 * 1024, 3 * 1024));
@@ -482,4 +523,5 @@ int main() {
     nativeTextTest();
     validationTest();
     weatherTest();
+    weatherFallbackTest();
 }

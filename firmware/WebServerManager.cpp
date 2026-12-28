@@ -95,8 +95,12 @@ void WebServerManager::tick(uint32_t now) {
     weather.poll(station, online, now);
     const auto wx = weather.status(now);
     screens.setWeather(wx.reading, wx.station);
+    const auto fallback = weatherFallback.select(cfg, pattern ? 0 : screens.active(), wx.station,
+                                                 !strcmp(wx.source, "esp32"), wx.ageMs, now);
+    screens.weatherFallback(fallback.clock, fallback.off, now);
     if (!pattern && screens.tick(cfg, now, valid ? &local : nullptr))
         ble.publish(screens.frame(), screens.scrolling() || screens.animating());
+    ble.setAutoOff(!pattern && screens.fallbackOff());
     ble.setNative(pattern ? nullptr : screens.nativeText());
     if (mutex) xSemaphoreGive(mutex);
 }

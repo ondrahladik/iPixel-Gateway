@@ -21,4 +21,4 @@ BLE má jeden požadovaný snímek a jeden snímek v přenosu. Každý požadave
 
 NVS obsahuje verzi konfigurace a JSON uložený jako jeden binární záznam. Wi-Fi konfigurace a přístupový token mají vlastní záznamy. Aktualizaci konfigurace zapisuje `ConfigManager` pouze při změně serializovaného stavu. Přechody mezi položkami playlistu a snímky hodin jsou provozní stav v RAM. Web je v aplikační flash a aktualizuje se společně s firmwarem.
 
-Počasí načítá samostatná FreeRTOS úloha přes HTTP při aktivní obrazovce. Při nedostatku paměti se pokus odloží. Poslední měření zůstává dostupné nejvýše 30 minut.
+Počasí načítá samostatná FreeRTOS úloha přes HTTP při aktivní obrazovce. Při nedostatku paměti se pokus odloží. Platnost posledního úspěšného načtení je 60 minut. `WeatherFallback` poté zvolí nakonfigurované hodiny nebo dočasně vypne displej. Logická obrazovka zůstává aktivní a načítání pokračuje. Po úspěšném načtení se obnoví počasí.

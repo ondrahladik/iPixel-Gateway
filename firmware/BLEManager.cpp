@@ -84,6 +84,12 @@ void BLEManager::publish(const Frame& frame, bool scrolling) {
     if (++generation == 0) ++generation;
 }
 
+void BLEManager::setAutoOff(bool off) {
+    if (!mutex) return;
+    Lock lock(mutex);
+    autoOff = off;
+}
+
 void BLEManager::setNative(const ScreenConfig* settings) {
     if (!mutex) return;
     Lock lock(mutex);
@@ -371,6 +377,7 @@ void BLEManager::loop() {
         {
             Lock lock(mutex);
             config = desired;
+            config.power = config.power && !autoOff;
             request = scanRequest;
             if (request) count = 0;
         }
