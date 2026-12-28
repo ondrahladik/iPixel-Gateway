@@ -82,7 +82,7 @@ Tělo pro text. Název má 1–48 bajtů UTF-8. Text má nejvýše 240 bajtů UT
 
 Text podporuje `textEffect` s hodnotami `none`, `gradient`, `rainbow`. U přechodu určuje `effectColor` koncovou RGB barvu. `reverseScroll:true` posouvá doprava. `pauseMs` určuje pauzu mezi průchody v rozsahu 0–5000 ms. Při nenulové pauze se používá vykreslování v bráně.
 
-Autentizované `GET /api/system/backup` vrací konfiguraci se schématem 1. `PUT /api/system/backup` ověří a uloží celý objekt zálohy. Záloha obsahuje výběr BLE displeje, ale neobsahuje přístupový klíč ani údaje Wi-Fi. Úspěšná obnova zastaví běžící sekvenci a aktivuje výchozí obrazovku.
+Autentizované `GET /api/system/backup` vrací konfiguraci se schématem 1. `PUT /api/system/backup` ověří a uloží celý objekt zálohy. Záloha obsahuje výběr BLE displeje a nastavení notifikací, ale neobsahuje přístupový klíč, údaje Wi-Fi ani hesla. Úspěšná obnova zastaví běžící sekvenci a aktivuje výchozí obrazovku.
 
 Příklad konfigurace s denním rozvrhem. Oba seznamy mohou mít každý až 16 položek. `id` musí existovat a lze jej použít opakovaně. V režimu `interval` je `seconds` doba 1–3600 s. V režimu `daily` je `minute` počet minut od půlnoci v rozsahu 0–1439. Časy rozvrhu musí být jedinečné, brána je na vstupu seřadí. Před prvním časem dne platí poslední čas předchozího dne. Dokud čas není synchronizovaný, API vrátí `running:true` a vynechá `index`.
 
@@ -101,6 +101,28 @@ Příklad konfigurace s denním rozvrhem. Oba seznamy mohou mít každý až 16 
 Hodnoty `transition` jsou `none`, `fade`, `slide` a `wipe`. `transitionMs` má rozsah 200–2000 ms. Doba položky zahrnuje přechod. Pole `repeat` se používá v intervalovém a kombinovaném režimu. Denní rozvrh se opakuje každý den. `scheduleAutostart` spouští denní nebo kombinovaný režim po restartu. Starší požadavky s pouhými `entries` a `repeat` zůstávají platné.
 
 V režimu `combined` obsahuje každá položka `schedule` také `seconds` v rozsahu 1–86400. Událost pozastaví intervalovou sekvenci a po skončení se obnoví zbývající doba. Při překryvu vyhrává nejpozději začínající platná událost. Bez synchronizovaného času běží intervalová sekvence. Po skončení neopakované sekvence zůstává poslední položka. API při události vrací `scheduleIndex`.
+
+## Notifikace
+
+| Metoda a cesta | Tělo a výsledek |
+| --- | --- |
+| `GET /api/notifications/config` | Výchozí nastavení zpráv a stav webhooku. |
+| `PUT /api/notifications/config` | Celé nastavení notifikací. |
+| `POST /api/notifications` | Zpráva JSON, při přijetí vrací 202. Vyžaduje Bearer klíč. Vypnutý webhook vrací 409, neplatná zpráva 422. |
+
+Ukončení určuje `endMode` s hodnotou `duration` nebo `passes`. Pole `passes` má rozsah 1–100. Samotné `passes` ve zprávě zvolí ukončení po průchodech. Samotné `duration` zvolí ukončení podle doby. Při `nativeScroll:true` zůstává posun plynulý v displeji. Displej neposílá potvrzení dokončeného průchodu, proto brána počet průchodů odhaduje podle své rychlosti a délky textu. Počítání začíná až po potvrzení nativního textu. Pokud potvrzení do 10 sekund od připravenosti displeje nepřijde, použije se RGB posun. Skutečné ukončení se může časově lišit. Pokud se zpráva neposouvá nebo má nulovou rychlost, použije se `duration`.
+
+Příklad zprávy pro webhook. Povinný je pouze `message` (1–240 bajtů UTF-8). Volitelné `duration` je v sekundách (1–3600), `color` a `background` jsou RGB čísla 0–16777215, `font` je `classic` nebo `bold`, `speed` je 0–120 px/s, `align` je 0/1/2 pro vlevo/střed/vpravo a `scroll` je boolean. Vynechané položky používají výchozí nastavení brány. Volitelné `scale` přijímá 0–2, `lowercase`, `autoScroll`, `nativeScroll` a `reverseScroll` jsou booleany. `pauseMs` je pauza 0–5000 ms, `textEffect` přijímá `none`, `gradient` nebo `rainbow` a `effectColor` je koncová RGB barva přechodu. Při `nativeScroll:true` se použije černé pozadí. Při nenulové pauze vykresluje posun brána. Podpora nativního posunu závisí na displeji.
+
+```json
+{"message":"Dvere otevreny","duration":15,"color":16711680,"background":0,"font":"bold","speed":20,"align":1,"scroll":true}
+```
+
+```sh
+curl -H "Authorization: Bearer $IPIXEL_TOKEN" -H "Content-Type: application/json" -d '{"message":"Dvere otevreny","duration":15}' http://ipixel-gateway.local/api/notifications
+```
+
+Nastavení obsahuje `webhookEnabled` a výchozí `duration`, `endMode`, `passes`, `color`, `background`, `font`, `speed`, `align`, `scroll`, `scale`, `lowercase`, `autoScroll`, `nativeScroll`, `reverseScroll`, `pauseMs`, `textEffect` a `effectColor`. U nových zpráv má přednost poslední přijatá. Během zobrazení je sekvence pozastavena. Ruční aktivace obrazovky nebo vymazání displeje notifikaci ukončí.
 
 ## Nastavení, logy a firmware
 
