@@ -113,7 +113,7 @@ inline constexpr char WebPage[] = R"WEB(<!doctype html>
     <div id="playlist-rows" class="rows"></div>
     <div class="actions"><select id="playlist-add" aria-label="Obrazovka k přidání"></select><button id="add-entry">Přidat do sekvence</button></div>
     <label id="playlist-repeat">Opakovat sekvenci<select id="repeat" data-boolean><option value="true">Ano</option><option value="false" selected>Ne</option></select></label>
-    <label id="playlist-autostart" hidden>Spustit denní rozvrh po restartu brány<select id="schedule-autostart" data-boolean><option value="true">Ano</option><option value="false" selected>Ne</option></select></label>
+    <p>Brána si pamatuje spuštění sekvence a po restartu ji obnoví, dokud ji nezastavíte.</p>
     <div class="actions"><button id="save-playlist" class="primary">Uložit</button><button data-action="/api/playlist/start">Spustit</button><button data-action="/api/playlist/stop">Zastavit</button></div>
   </div>
 </section>

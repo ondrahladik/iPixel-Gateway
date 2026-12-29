@@ -91,6 +91,10 @@ static void clockTest() {
 }
 
 static void playlistTest() {
+    static_assert(!PlaylistManager::resumeOnBoot(false, false, false));
+    static_assert(PlaylistManager::resumeOnBoot(false, false, true));
+    static_assert(PlaylistManager::resumeOnBoot(true, true, false));
+    static_assert(!PlaylistManager::resumeOnBoot(true, false, true));
     PlaylistManager playlist;
     assert(!playlist.start(0, 0));
     const uint32_t nearWrap = UINT32_MAX - 100;

@@ -80,6 +80,22 @@ bool WebServerManager::begin() {
     return true;
 }
 
+bool WebServerManager::syncPlaylistState(uint32_t now) {
+    const bool running = screens.playlist.running();
+    if (config.playlistStateMatches(running)) {
+        playlistSaveRetry = false;
+        return true;
+    }
+    if (config.savePlaylistRunning(running)) {
+        playlistSaveRetry = false;
+        return true;
+    }
+    if (!playlistSaveRetry) log.add("Stav sekvence nelze uložit do NVS");
+    playlistSaveRetry = true;
+    playlistSaveAttempt = now;
+    return false;
+}
+
 void WebServerManager::tick(uint32_t now) {
     if (mutex && xSemaphoreTake(mutex, 0) != pdTRUE) return;
     wifi.tick(now);
@@ -106,6 +122,8 @@ void WebServerManager::tick(uint32_t now) {
     screens.weatherFallback(fallback.clock, fallback.off, now);
     if (!pattern && screens.tick(cfg, now, valid ? &local : nullptr))
         ble.publish(screens.frame(), screens.scrolling() || screens.animating());
+    if (!config.playlistStateMatches(screens.playlist.running()) &&
+        (!playlistSaveRetry || now - playlistSaveAttempt >= 30000)) syncPlaylistState(now);
     ble.setAutoOff(!pattern && screens.fallbackOff());
     ble.setNative(pattern ? nullptr : screens.nativeText());
     const auto bleState = ble.status();
@@ -225,7 +243,13 @@ esp_err_t WebServerManager::serve(httpd_req_t* request) {
         if (request->method != HTTP_GET && system.restarting()) {
             reply.error(409, "restarting", "Brána se restartuje.");
         } else {
+            const bool wasRunning = screens.playlist.running();
             route(static_cast<httpd_method_t>(request->method), uri, input.as<JsonObjectConst>(), reply);
+            if (request->method != HTTP_GET && reply.code < 400 &&
+                !config.playlistStateMatches(screens.playlist.running()) && !syncPlaylistState(millis())) {
+                if (!wasRunning && screens.playlist.running()) screens.stopPlaylist(config.get(), millis());
+                reply.error(500, "playlist_storage", "Stav sekvence nelze uložit do paměti.");
+            }
         }
     }
     return send(request, reply);

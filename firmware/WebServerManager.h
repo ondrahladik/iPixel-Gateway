@@ -31,6 +31,7 @@ private:
     void screensRoute(httpd_method_t method, const String& uri, JsonObjectConst data, Reply& reply);
     void playlistRoute(httpd_method_t method, const String& uri, JsonObjectConst data, Reply& reply);
     bool commit(Reply& reply);
+    bool syncPlaylistState(uint32_t now);
     static esp_err_t send(httpd_req_t* request, Reply& reply);
     ConfigManager& config;
     WiFiManager& wifi;
@@ -46,5 +47,7 @@ private:
     NotificationService notifications;
     SemaphoreHandle_t mutex = nullptr;
     httpd_handle_t server = nullptr;
+    uint32_t playlistSaveAttempt = 0;
+    bool playlistSaveRetry = false;
     bool wifiWasOnline = false, pattern = false;
 };

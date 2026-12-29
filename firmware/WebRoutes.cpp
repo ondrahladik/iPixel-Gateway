@@ -106,7 +106,14 @@ void WebServerManager::playlistRoute(httpd_method_t method, const String& uri, J
     } else if (method == HTTP_PUT && uri == "/api/playlist") {
         staging = cfg;
         if (!ConfigManager::playlistFrom(data, staging)) reply.error(422, "playlist", "Neplatné položky sekvence.");
-        else if (commit(reply)) screens.stopPlaylist(cfg, millis());
+        else {
+            const bool running = screens.playlist.running();
+            if (commit(reply) && running) {
+                const uint32_t now = millis();
+                screens.stopPlaylist(cfg, now);
+                screens.startPlaylist(cfg, now);
+            }
+        }
     } else if (method == HTTP_POST && uri == "/api/playlist/start") {
         const bool started = screens.startPlaylist(cfg, millis());
         if (!started) {

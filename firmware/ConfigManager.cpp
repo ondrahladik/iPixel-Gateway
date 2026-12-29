@@ -24,6 +24,8 @@ bool decode(const String& blob, Config& cfg) {
 bool ConfigManager::begin() {
     storage = nvs.begin("gateway", false);
     if (!storage) return false;
+    playlistStatePresent = nvs.isKey("playlistRun");
+    playlistRunning = playlistStatePresent && nvs.getBool("playlistRun", false);
     const size_t size = nvs.getBytesLength("config");
     if (size && size <= 8192) {
         std::unique_ptr<char[]> raw(new (std::nothrow) char[size + 1]);
@@ -57,8 +59,19 @@ bool ConfigManager::commit(const Config& next) {
     return true;
 }
 
+bool ConfigManager::savePlaylistRunning(bool running) {
+    if (!storage) return false;
+    if (playlistStatePresent && playlistRunning == running) return true;
+    if (nvs.putBool("playlistRun", running) != 1) return false;
+    playlistStatePresent = true;
+    playlistRunning = running;
+    return true;
+}
+
 bool ConfigManager::wipe() {
-    return storage && nvs.clear();
+    if (!storage || !nvs.clear()) return false;
+    playlistStatePresent = playlistRunning = false;
+    return true;
 }
 
 bool ConfigManager::authorized(const String& value) const {

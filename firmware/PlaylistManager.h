@@ -6,6 +6,9 @@ struct ScheduleEntry;
 
 class PlaylistManager {
 public:
+    static constexpr bool resumeOnBoot(bool savedPresent, bool saved, bool legacyAutostart) {
+        return savedPresent ? saved : legacyAutostart;
+    }
     static constexpr size_t NoPosition = static_cast<size_t>(-1);
     bool start(size_t count, uint32_t now);
     bool startDaily(size_t count);

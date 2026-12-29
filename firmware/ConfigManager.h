@@ -89,6 +89,10 @@ public:
 #ifdef ARDUINO
     const Config& get() const { return current; }
     const char* token() const { return secret; }
+    bool hasPlaylistState() const { return playlistStatePresent; }
+    bool savedPlaylistRunning() const { return playlistRunning; }
+    bool playlistStateMatches(bool running) const { return playlistStatePresent ? playlistRunning == running : !running; }
+    bool savePlaylistRunning(bool running);
 #endif
     bool authorized(const String& value) const;
 
@@ -107,6 +111,6 @@ private:
     Config current;
     char secret[33]{};
     String lastSaved;
-    bool storage = false;
+    bool storage = false, playlistStatePresent = false, playlistRunning = false;
 #endif
 };

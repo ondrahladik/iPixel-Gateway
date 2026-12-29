@@ -486,7 +486,6 @@ function playlistRows() {
   $('daily-help').textContent = combined ? 'Časová událost pozastaví sekvenci. Po uplynutí doby sekvence pokračuje.' :
     'Každý den se v zadaný čas zobrazí vybraná obrazovka. Zůstane aktivní do dalšího času, i přes půlnoc.';
   $('playlist-repeat').hidden = $('playlist-mode').value === 'daily';
-  $('playlist-autostart').hidden = !daily && !combined;
   if (!items.length) {
     $('playlist-rows').replaceChildren(el('p', 'Sekvence je prázdná.'));
     return;
@@ -584,7 +583,6 @@ async function loadPlaylist() {
   model.entries = data.entries;
   model.schedule = data.schedule || [];
   setYes($('repeat'), data.repeat);
-  setYes($('schedule-autostart'), data.scheduleAutostart);
   $('playlist-mode').value = data.mode || 'interval';
   $('playlist-transition').value = data.transition || 'none';
   $('playlist-transition-ms').value = data.transitionMs || 600;
@@ -613,7 +611,7 @@ $('save-playlist').onclick = event => perform(async () => {
     throw new Error('Doba události musí být 1 až 86400 sekund.');
   await api('/api/playlist', 'PUT', {
     entries: model.entries, schedule: model.schedule, repeat: yes($('repeat')),
-    mode: $('playlist-mode').value, scheduleAutostart: yes($('schedule-autostart')),
+    mode: $('playlist-mode').value,
     transition: $('playlist-transition').value, transitionMs: Number($('playlist-transition-ms').value)
   });
   await loadPlaylist();

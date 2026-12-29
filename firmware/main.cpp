@@ -40,8 +40,12 @@ void setup() {
     if (!ble.begin()) logger.add("Spuštění BLE úlohy selhalo");
     ble.configure(cfg);
     screens.activate(cfg, cfg.active, millis());
-    if (cfg.playlistMode != PlaylistMode::Interval && cfg.scheduleAutostart)
-        screens.startPlaylist(cfg, millis());
+    const bool legacyAutostart = cfg.playlistMode != PlaylistMode::Interval && cfg.scheduleAutostart;
+    if (PlaylistManager::resumeOnBoot(config.hasPlaylistState(), config.savedPlaylistRunning(), legacyAutostart)) {
+        const bool started = screens.startPlaylist(cfg, millis());
+        if (!config.savePlaylistRunning(started)) logger.add("Stav sekvence nelze uložit");
+        if (!started) logger.add("Sekvenci nelze obnovit, seznam je prázdný");
+    }
     screens.tick(cfg, millis(), nullptr);
     ble.publish(screens.frame());
     if (!web.begin()) logger.add("Spuštění HTTP serveru selhalo");

@@ -128,7 +128,7 @@ async function main() {
                         assert.deepEqual(playlist.schedule, [{id: 2, minute: 435, seconds: 10}]);
                         assert.equal(playlist.transition, 'wipe');
                         assert.equal(playlist.transitionMs, 800);
-                        assert.equal(playlist.scheduleAutostart, true);
+                        assert.equal(playlist.scheduleAutostart, undefined);
                     }
                     if (playlist.mode === 'combined')
                         assert.deepEqual(playlist.schedule, [{id: 2, minute: 435, seconds: 30}]);
@@ -254,7 +254,7 @@ async function main() {
         await page.getByLabel('Čas začátku').fill('07:15');
         await page.getByLabel('Přechod obrazovek').selectOption('wipe');
         await page.getByLabel('Délka přechodu (ms)').fill('800');
-        await page.getByLabel('Spustit denní rozvrh po restartu brány').selectOption('true');
+        await page.getByText('Brána si pamatuje spuštění sekvence', {exact: false}).waitFor();
         await Promise.all([
             page.waitForResponse(response => response.url().endsWith('/api/playlist') && response.request().method() === 'PUT'),
             page.locator('#save-playlist').click()
