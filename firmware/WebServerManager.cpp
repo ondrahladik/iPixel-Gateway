@@ -91,13 +91,16 @@ void WebServerManager::tick(uint32_t now) {
     std::tm local{};
     const bool valid = time.local(local);
     const int activeIndex = cfg.index(screens.active());
-    const char* station = activeIndex >= 0 && cfg.screens[activeIndex].weather && !pattern
+    const char* station = activeIndex >= 0 && (cfg.screens[activeIndex].weather || cfg.screens[activeIndex].composite) && !pattern
         ? cfg.screens[activeIndex].station : nullptr;
     weather.poll(station, online, now);
     NotificationMessage incoming;
     if (!pattern && notifications.take(incoming)) screens.notify(incoming, now);
     const auto wx = weather.status(now);
     screens.setWeather(wx.reading, wx.station);
+    const auto beforeTransfer = ble.status();
+    screens.setTransport(beforeTransfer.ms, beforeTransfer.ready, beforeTransfer.inFlight,
+                         !beforeTransfer.confirmed || beforeTransfer.desiredId != beforeTransfer.confirmedId);
     const auto fallback = weatherFallback.select(cfg, pattern ? 0 : screens.active(), wx.station,
                                                  !strcmp(wx.source, "esp32"), wx.ageMs, now);
     screens.weatherFallback(fallback.clock, fallback.off, now);
@@ -309,7 +312,7 @@ void WebServerManager::status(Reply& reply) {
     root["active"] = screens.active();
     const int index = config.get().index(screens.active());
     if (index >= 0) root["activeName"] = String(config.get().screens[index].name);
-    if (index >= 0 && config.get().screens[index].weather && !pattern) {
+    if (index >= 0 && (config.get().screens[index].weather || config.get().screens[index].composite) && !pattern) {
         const auto wx = weather.status(millis());
         const char* station = config.get().screens[index].station;
         root["weatherStation"] = station;
@@ -318,6 +321,10 @@ void WebServerManager::status(Reply& reply) {
     }
     root["pattern"] = pattern;
     root["scrolling"] = !pattern && screens.scrolling();
+    if (!pattern && screens.showingComposite()) {
+        root["compositeSpeed"] = screens.compositeSpeed();
+        root["compositeLevel"] = screens.compositeLevel();
+    }
     root["animating"] = !pattern && screens.animating();
     root["playlistRunning"] = screens.playlist.running();
 }

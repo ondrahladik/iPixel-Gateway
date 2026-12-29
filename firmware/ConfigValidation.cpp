@@ -89,29 +89,40 @@ bool ConfigManager::macValid(const char* value) {
 
 bool ConfigManager::screenFrom(JsonObjectConst o, ScreenConfig& s) {
     const char* type = o["type"] | "";
-    if (strcmp(type, "clock") && strcmp(type, "text") && strcmp(type, "weather")) return false;
+    if (strcmp(type, "clock") && strcmp(type, "text") && strcmp(type, "weather") && strcmp(type, "composite")) return false;
     s.clock = !strcmp(type, "clock");
     s.weather = !strcmp(type, "weather");
+    s.composite = !strcmp(type, "composite");
     if (!readString(o["name"], s.name) || !bounded(o["color"], 0, 0xffffff) ||
         !bounded(o["background"], 0, 0xffffff)) return false;
     s.color = o["color"];
     s.background = o["background"];
-    if (s.weather) {
+    if (s.weather || s.composite) {
         if (!readString(o["station"], s.station)) return false;
         for (const char* c = s.station; *c; ++c)
             if (!isxdigit(static_cast<unsigned char>(*c))) return false;
         const auto values = o["valueColors"].as<JsonArrayConst>();
         const auto labels = o["labelColors"].as<JsonArrayConst>();
-        if (values.size() != 3 || labels.size() != 3 || !bounded(o["lineColor"], 0, 0xffffff)) return false;
+        if (values.size() != 3 || (s.weather && (labels.size() != 3 || !bounded(o["lineColor"], 0, 0xffffff)))) return false;
         for (size_t i = 0; i < 3; ++i) {
-            if (!bounded(values[i], 0, 0xffffff) || !bounded(labels[i], 0, 0xffffff)) return false;
+            if (!bounded(values[i], 0, 0xffffff) || (s.weather && !bounded(labels[i], 0, 0xffffff))) return false;
             s.valueColors[i] = values[i];
-            s.labelColors[i] = labels[i];
+            if (s.weather) s.labelColors[i] = labels[i];
         }
-        s.lineColor = o["lineColor"];
-        s.showLines = true;
+        if (s.weather) {
+            s.lineColor = o["lineColor"];
+            s.showLines = true;
+            if (!o["showLines"].isNull() && !getBool(o, "showLines", s.showLines)) return false;
+            return true;
+        }
+        if (!bounded(o["clockColor"], 0, 0xffffff)) return false;
+        s.clockColor = o["clockColor"];
+        s.showLines = false;
         if (!o["showLines"].isNull() && !getBool(o, "showLines", s.showLines)) return false;
-        return true;
+        if (!o["lineColor"].isNull()) {
+            if (!bounded(o["lineColor"], 0, 0xffffff)) return false;
+            s.lineColor = o["lineColor"];
+        }
     }
     if (!o["font"].isNull() && !o["font"].is<const char*>()) return false;
     const auto font = o["font"].as<JsonString>();
@@ -132,10 +143,12 @@ bool ConfigManager::screenFrom(JsonObjectConst o, ScreenConfig& s) {
     else if (!strcmp(name, "bold")) s.font = ScreenFont::Bold;
     else return false;
     if (!readString(o["text"], s.text, true) || !bounded(o["scale"], 0, 2) ||
-        !bounded(o["align"], 0, 2) || !bounded(o["speed"], 0, 120)) return false;
+        !bounded(o["align"], 0, 2) ||
+        (!(s.composite && !o["scrollLevel"].isNull() && o["speed"].isNull()) &&
+         !bounded(o["speed"], 0, 120))) return false;
     s.scale = o["scale"];
     s.align = o["align"];
-    s.speed = o["speed"];
+    s.speed = o["speed"] | 0;
     if (!getBool(o, "scroll", s.scroll) || !getBool(o, "autoScroll", s.autoScroll) ||
         (!o["nativeScroll"].isNull() && !getBool(o, "nativeScroll", s.nativeScroll)) ||
         (!o["lowercase"].isNull() && !getBool(o, "lowercase", s.lowercase)) ||
@@ -156,27 +169,43 @@ bool ConfigManager::screenFrom(JsonObjectConst o, ScreenConfig& s) {
         else if (!strcmp(effect, "rainbow")) s.textEffect = TextEffect::Rainbow;
         else return false;
     }
-    if (s.nativeScroll) s.background = 0;
+    if (s.composite) {
+        // Older backups store speed in pixels per second.
+        s.scrollLevel = s.speed == 0 ? 0 : s.speed <= 16 ? 1 : s.speed <= 40 ? 2 : 3;
+        if (!o["scrollLevel"].isNull()) {
+            if (!bounded(o["scrollLevel"], 0, 5)) return false;
+            s.scrollLevel = o["scrollLevel"];
+        }
+        constexpr uint8_t speeds[] = {0, 4, 8, 16, 32, 48};
+        s.speed = speeds[s.scrollLevel];
+        s.nativeScroll = false;
+        s.scale = 1;
+    }
+    else if (s.nativeScroll) s.background = 0;
     return true;
 }
 
 void ConfigManager::screenTo(JsonObject o, const ScreenConfig& s) {
     o["id"] = s.id;
     o["name"] = s.name;
-    o["type"] = s.weather ? "weather" : s.clock ? "clock" : "text";
+    o["type"] = s.composite ? "composite" : s.weather ? "weather" : s.clock ? "clock" : "text";
     o["color"] = s.color;
     o["background"] = s.background;
-    if (s.weather) {
+    if (s.weather || s.composite) {
         o["station"] = s.station;
         auto values = o["valueColors"].to<JsonArray>();
-        auto labels = o["labelColors"].to<JsonArray>();
-        for (size_t i = 0; i < 3; ++i) {
-            values.add(s.valueColors[i]);
-            labels.add(s.labelColors[i]);
+        for (size_t i = 0; i < 3; ++i) values.add(s.valueColors[i]);
+        if (s.weather) {
+            auto labels = o["labelColors"].to<JsonArray>();
+            for (size_t i = 0; i < 3; ++i) labels.add(s.labelColors[i]);
+            o["lineColor"] = s.lineColor;
+            o["showLines"] = s.showLines;
+            return;
         }
-        o["lineColor"] = s.lineColor;
+        o["clockColor"] = s.clockColor;
+        o["scrollLevel"] = s.scrollLevel;
         o["showLines"] = s.showLines;
-        return;
+        o["lineColor"] = s.lineColor;
     }
     o["blink"] = s.blink;
     if (s.clock) {

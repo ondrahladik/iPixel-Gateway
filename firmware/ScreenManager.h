@@ -3,6 +3,7 @@
 #include "ClockScreen.h"
 #include "TextScreen.h"
 #include "WeatherScreen.h"
+#include "CompositeScreen.h"
 #include "PlaylistManager.h"
 #include "NotificationData.h"
 
@@ -15,8 +16,12 @@ public:
     bool fallbackOff() const { return fallbackOffMode && !blank && !notificationActive; }
     void clear(uint32_t now) { blank = true; notificationActive = false; syncPause(now); due = true; effect = Transition::None; }
     bool tick(const Config& cfg, uint32_t now, const std::tm* time);
-    bool scrolling() const { return !blank && (notificationActive ? noticeText.isScrolling() : screen == &text && text.isScrolling()); }
+    bool scrolling() const { return !blank && (notificationActive ? noticeText.isScrolling() :
+        (screen == &text && text.isScrolling()) || (screen == &composite && composite.isScrolling())); }
     bool animating() const { return effect != Transition::None; }
+    bool showingComposite() const { return !blank && !notificationActive && !fallbackClock && !fallbackOffMode && screen == &composite; }
+    uint32_t compositeSpeed() const { return composite.effectiveSpeed(); }
+    uint8_t compositeLevel() const { return composite.level(); }
     const ScreenConfig* nativeText() const {
         // Some panels ignore the native text background. RGB rendering preserves it.
         const ScreenConfig* text = notificationActive ? &notice.screen : selected;
@@ -25,7 +30,13 @@ public:
     }
     uint32_t active() const { return id; }
     const Frame& frame() const { return current; }
-    void setWeather(const WeatherReading& reading, const char* station) { weather.setReading(reading, station); }
+    void setWeather(const WeatherReading& reading, const char* station) {
+        weather.setReading(reading, station);
+        composite.setReading(reading, station);
+    }
+    void setTransport(uint32_t ms, bool ready, bool inFlight, bool pending) {
+        composite.setTransport(ms, ready, inFlight, pending);
+    }
     PlaylistManager playlist;
 private:
     const ScreenConfig* fallbackClock = nullptr;
@@ -38,6 +49,7 @@ private:
     ClockScreen clock;
     TextScreen text;
     WeatherScreen weather;
+    CompositeScreen composite;
     Screen* screen = nullptr;
     const ScreenConfig* selected = nullptr;
     Frame current, candidate, outgoing;

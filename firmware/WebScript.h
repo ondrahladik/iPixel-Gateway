@@ -140,7 +140,9 @@ function showStatus() {
   fields('diagnostic-fields', [
     ['Potvrzené přenosy', d.sent], ['Chyby přenosů', d.failed], ['Opětovná připojení', d.reconnects],
     ['Fronta snímků', (d.inFlight ? '1 přenášený' : '0 přenášených') + ' / ' + d.pendingFrames + ' čeká'],
-    ['Doba přenosu', d.transferMs + ' ms'], ['ATT MTU', d.mtu || '—'],
+    ['Doba přenosu', d.transferMs + ' ms'],
+    ...(s.compositeLevel == null ? [] : [['Posun kombinace', s.compositeLevel]]),
+    ['ATT MTU', d.mtu || '—'],
     ['Model', d.model ? '0x' + d.model.toString(16) : '—'], ['Firmware displeje', d.firmware || '—'],
     ['Minimum volné RAM', Math.round(s.minHeap / 1024) + ' KiB'],
     ['Největší volný blok', s.largestHeapBlock == null ? '—' : Math.round(s.largestHeapBlock / 1024) + ' KiB']
@@ -270,10 +272,18 @@ function weatherColors(mode, colors) {
     weatherColors(mode);
   }
 }
+function syncWeatherOnly() {
+  if (screenForm.elements.type.value === 'composite') {
+    nodes('.weather-only').forEach(label => { label.hidden = true; });
+  } else {
+    nodes('.weather-only').forEach(label => { label.hidden = false; });
+    weatherColors('label');
+  }
+}
 function readWeatherColors(mode) {
   return [0, 1, 2].map(i => parseInt(($(mode + '-' + ($(mode + '-mode').value === 'shared' ? 'shared' : i))).value.slice(1), 16));
 }
-for (const mode of ['value', 'label']) $(mode + '-mode').addEventListener('change', () => weatherColors(mode));
+for (const mode of ['value', 'label']) $(mode + '-mode').addEventListener('change', () => { weatherColors(mode); syncWeatherOnly(); });
 $('weather-refresh').addEventListener('click', () => loadStations(true));
 $('weather-lines').addEventListener('change', () => { $('line-color').disabled = !yes($('weather-lines')); });
 $('weather-stations').addEventListener('change', () => { $('weather-station').value = $('weather-stations').value; });
@@ -286,17 +296,24 @@ function kind(font) {
   const form = screenForm.elements;
   const clock = form.type.value === 'clock';
   const weather = form.type.value === 'weather';
+  const composite = form.type.value === 'composite';
   $('clock-options').hidden = !clock;
   $('text-options').hidden = clock || weather;
-  $('weather-options').hidden = !weather;
+  $('weather-options').hidden = !weather && !composite;
+  $('composite-options').hidden = !composite;
+  form.compositeLineColor.disabled = !yes(form.compositeLine);
+  $('text-scale-field').hidden = composite;
+  $('text-speed-field').hidden = composite;
+  $('text-native-field').hidden = composite;
   $('font-field').hidden = weather;
   $('foreground-field').hidden = weather;
-  $('weather-station').disabled = !weather;
-  if (weather) loadStations();
+  $('weather-station').disabled = !weather && !composite;
+  if (weather || composite) loadStations();
   form.font.replaceChildren(...(clock
     ? [option('bitmap', 'Bitmapové'), option('segment', 'Sedmisegmentové')]
     : [option('classic', 'Klasické'), option('bold', 'Tučné')]));
   if ([...form.font.options].some(o => o.value === font)) form.font.value = font;
+  syncWeatherOnly();
 }
 let backgroundLocked = false;
 let previousBackground = '#000000';
@@ -315,7 +332,7 @@ function syncEffects() {
   $('effect-color').hidden = form.textEffect.value !== 'gradient';
   $('pause-notice').hidden = !yes(form.nativeScroll) || Number(form.pauseMs.value) === 0;
 }
-function loadEditor(screen = {id: 0, name: '', type: 'text', color: 0xff9f43, background: 0, text: '', scale: 0,
+function loadEditor(screen = {id: 0, name: '', type: 'text', color: 0xff9f43, background: 0, clockColor: 0xff9f43, text: '', scale: 0,
   align: 1, speed: 16, blink: false, scroll: false, autoScroll: true, nativeScroll: false, lowercase: true,
   textEffect: 'none', effectColor: 0x00aaff, reverseScroll: false, pauseMs: 0}) {
   model.edit = screen.id;
@@ -329,11 +346,16 @@ function loadEditor(screen = {id: 0, name: '', type: 'text', color: 0xff9f43, ba
     else if (input.hasAttribute('data-boolean')) setYes(input, value);
     else input.value = input.type === 'color' ? colorHex(value) : value;
   }
+  screenForm.elements.scrollLevel.value = screen.scrollLevel ??
+    (screen.speed === 0 ? 0 : screen.speed <= 16 ? 1 : screen.speed <= 40 ? 2 : 3);
   kind(screen.font ?? (screen.type === 'clock' ? 'segment' : 'classic'));
   $('weather-station').value = screen.station || '';
   weatherColors('value', screen.valueColors || [0xffffff, 0xffffff, 0xffffff]);
   weatherColors('label', screen.labelColors || [0x66ccff, 0x66ccff, 0x66ccff]);
   $('line-color').value = colorHex(screen.lineColor ?? 0x4488aa);
+  setYes(screenForm.elements.compositeLine, screen.type === 'composite' && !!screen.showLines);
+  screenForm.elements.compositeLineColor.value = colorHex(screen.lineColor ?? 0x4488aa);
+  screenForm.elements.compositeLineColor.disabled = !yes(screenForm.elements.compositeLine);
   setYes($('weather-lines'), screen.showLines ?? true);
   $('line-color').disabled = !yes($('weather-lines'));
   stationOptions();
@@ -342,10 +364,21 @@ function loadEditor(screen = {id: 0, name: '', type: 'text', color: 0xff9f43, ba
   syncColon();
   syncBackground();
   syncEffects();
+  syncWeatherOnly();
 }
 loadEditor();
-screenForm.elements.type.addEventListener('change', () => { kind(); syncBackground(); });
+screenForm.elements.type.addEventListener('change', () => {
+  kind();
+  if (screenForm.elements.type.value === 'composite') {
+    screenForm.elements.scale.value = '1';
+    setYes(screenForm.elements.nativeScroll, false);
+  }
+  syncBackground();
+});
 screenForm.elements.nativeScroll.addEventListener('change', () => { syncBackground(); syncEffects(); });
+screenForm.elements.compositeLine.addEventListener('change', () => {
+  screenForm.elements.compositeLineColor.disabled = !yes(screenForm.elements.compositeLine);
+});
 screenForm.elements.textEffect.addEventListener('change', syncEffects);
 screenForm.elements.pauseMs.addEventListener('input', syncEffects);
 screenForm.elements.colonSame.addEventListener('change', syncColon);
@@ -356,7 +389,7 @@ function screenList() {
   $('screen-list').replaceChildren(...model.screens.map(s => {
     const row = el('div', undefined, 'row');
     const info = el('div');
-    info.append(el('strong', s.name), el('p', (s.type === 'clock' ? 'Hodiny' : s.type === 'weather' ? 'wxmet.cz' : 'Text') + (s.id === model.screenActive ? ' · aktivní' : '')));
+    info.append(el('strong', s.name), el('p', (s.type === 'clock' ? 'Hodiny' : s.type === 'weather' ? 'wxmet.cz' : s.type === 'composite' ? 'Kombinovaná' : 'Text') + (s.id === model.screenActive ? ' · aktivní' : '')));
     const actions = el('div', undefined, 'actions');
     actions.append(button('Aktivovat', async () => { await api('/api/screens/' + s.id + '/activate', 'POST'); await poll(); }),
       iconButton('Upravit', 'edit', () => loadEditor(s)),
@@ -399,19 +432,27 @@ screenForm.addEventListener('submit', event => {
       colonColor: yes(form.colonSame) ? null : parseInt(form.colonColor.value.slice(1), 16),
       color: parseInt(form.color.value.slice(1), 16),
       background: form.type.value === 'text' && yes(form.nativeScroll) ? 0 : parseInt(form.background.value.slice(1), 16),
-      scale: +form.scale.value, align: +form.align.value, speed: +form.speed.value,
+      scale: form.type.value === 'composite' ? 1 : +form.scale.value, align: +form.align.value,
+      speed: form.type.value === 'composite' ? [0, 4, 8, 16, 32, 48][+form.scrollLevel.value] : +form.speed.value,
       blink: yes(form.blink), autoScroll: yes(form.autoScroll), scroll: yes(form.scroll),
-      nativeScroll: yes(form.nativeScroll), lowercase: yes(form.lowercase),
+      nativeScroll: form.type.value === 'text' && yes(form.nativeScroll), lowercase: yes(form.lowercase),
       textEffect: form.textEffect.value, effectColor: parseInt(form.effectColor.value.slice(1), 16),
       reverseScroll: form.reverseScroll.value === 'right', pauseMs: Number(form.pauseMs.value)
     };
-    if (data.type === 'weather') {
+    if (data.type === 'weather' || data.type === 'composite') {
       data.station = $('weather-station').value.trim();
       if (!/^[0-9a-f]{1,32}$/i.test(data.station)) throw new Error('Vyberte stanici wxmet.cz.');
       data.valueColors = readWeatherColors('value');
-      data.labelColors = readWeatherColors('label');
-      data.lineColor = parseInt($('line-color').value.slice(1), 16);
-      data.showLines = yes($('weather-lines'));
+      if (data.type === 'weather') {
+        data.labelColors = readWeatherColors('label');
+        data.lineColor = parseInt($('line-color').value.slice(1), 16);
+        data.showLines = yes($('weather-lines'));
+      } else {
+        data.scrollLevel = +form.scrollLevel.value;
+        data.clockColor = parseInt(form.clockColor.value.slice(1), 16);
+        data.showLines = yes(form.compositeLine);
+        data.lineColor = parseInt(form.compositeLineColor.value.slice(1), 16);
+      }
     }
     if (new TextEncoder().encode(data.text).length > 240 || new TextEncoder().encode(data.name).length > 48)
       throw new Error('Zkraťte text nebo název.');

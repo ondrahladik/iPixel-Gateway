@@ -45,7 +45,7 @@ inline constexpr char WebPage[] = R"WEB(<!doctype html>
       <h2 id="editor-title">Nová obrazovka</h2>
       <div class="form-grid">
         <label>Název<input name="name" maxlength="48" required></label>
-        <label>Typ<select name="type"><option value="clock">Hodiny</option><option value="text">Vlastní text</option><option value="weather">wxmet.cz</option></select></label>
+        <label>Typ<select name="type"><option value="clock">Hodiny</option><option value="text">Vlastní text</option><option value="weather">wxmet.cz</option><option value="composite">Kombinovaná</option></select></label>
         <label id="font-field">Písmo<select name="font"></select></label>
         <label id="foreground-field">Barva popředí<input name="color" type="color"></label>
         <label>Barva pozadí<input name="background" type="color"></label>
@@ -57,18 +57,24 @@ inline constexpr char WebPage[] = R"WEB(<!doctype html>
       </div>
       <div id="text-options" class="form-grid" hidden>
         <label class="wide">Text<input name="text" maxlength="240"></label>
-        <label>Velikost<select name="scale"><option value="0">Automaticky</option><option value="1">Malá</option><option value="2">Velká</option></select></label>
+        <label id="text-scale-field">Velikost<select name="scale"><option value="0">Automaticky</option><option value="1">Malá</option><option value="2">Velká</option></select></label>
         <label>Rozlišovat malá písmena<select name="lowercase" data-boolean><option value="true" selected>Ano</option><option value="false">Ne</option></select></label>
         <label>Barevný efekt<select name="textEffect"><option value="none">Jedna barva</option><option value="gradient">Přechod barev</option><option value="rainbow">Duha</option></select></label>
         <label id="effect-color" hidden>Koncová barva<input name="effectColor" type="color"></label>
         <label>Zarovnání<select name="align"><option value="0">Vlevo</option><option value="1">Na střed</option><option value="2">Vpravo</option></select></label>
-        <label>Rychlost (px/s, 0 = bez pohybu)<input name="speed" type="number" min="0" max="120" required></label>
+        <label id="text-speed-field">Rychlost (px/s, 0 = bez pohybu)<input name="speed" type="number" min="0" max="120" required></label>
         <label>Posouvat vždy<select name="scroll" data-boolean><option value="true">Ano</option><option value="false" selected>Ne</option></select></label>
         <label>Posouvat při přesahu<select name="autoScroll" data-boolean><option value="true" selected>Ano</option><option value="false">Ne</option></select></label>
         <label>Směr posunu<select name="reverseScroll"><option value="left">Doleva</option><option value="right">Doprava</option></select></label>
         <label>Pauza mezi průchody (ms)<input name="pauseMs" type="number" min="0" max="5000" value="0"></label>
-        <label class="wide">Plynulý posun v displeji<select name="nativeScroll" data-boolean><option value="true">Ano</option><option value="false" selected>Ne</option></select></label>
+        <label id="text-native-field" class="wide">Plynulý posun v displeji<select name="nativeScroll" data-boolean><option value="true">Ano</option><option value="false" selected>Ne</option></select></label>
         <p id="pause-notice" class="wide" hidden>Při nastavené pauze vykresluje posun brána.</p>
+      </div>
+      <div id="composite-options" class="form-grid" hidden>
+        <label>Barva hodin<input name="clockColor" type="color" value="#ff9f43"></label>
+        <label>Dělicí čára<select name="compositeLine"><option value="false">Ne</option><option value="true">Ano</option></select></label>
+        <label>Barva čáry<input name="compositeLineColor" type="color" value="#4488aa"></label>
+        <label>Rychlost posunu<select name="scrollLevel"><option value="0">0 · Bez pohybu</option><option value="1" selected>1 · Pomalu</option><option value="2">2 · Středně</option><option value="3">3 · Rychle</option><option value="4">4 · Velmi rychle</option><option value="5">5 · Nejrychleji</option></select></label>
       </div>
       <div id="weather-options" class="form-grid" hidden>
         <label class="wide weather-station-field">Stanice:<select id="weather-stations"><option value="">Načíst stanice</option></select></label>
@@ -79,14 +85,14 @@ inline constexpr char WebPage[] = R"WEB(<!doctype html>
         <label class="value-each" hidden>Teplota<input id="value-0" type="color" value="#ffffff"></label>
         <label class="value-each" hidden>Vlhkost<input id="value-1" type="color" value="#ffffff"></label>
         <label class="value-each" hidden>Tlak<input id="value-2" type="color" value="#ffffff"></label>
-        <label>Barvy názvů<select id="label-mode"><option value="shared">Společná</option><option value="each">Každá zvlášť</option></select></label>
-        <label>Společná barva názvů<input id="label-shared" type="color" value="#66ccff"></label>
-        <label class="label-each" hidden>Název teploty<input id="label-0" type="color" value="#66ccff"></label>
-        <label class="label-each" hidden>Název vlhkosti<input id="label-1" type="color" value="#66ccff"></label>
-        <label class="label-each" hidden>Název tlaku<input id="label-2" type="color" value="#66ccff"></label>
-        <label>Dělicí čáry<select id="weather-lines"><option value="true" selected>Ano</option><option value="false">Ne</option></select></label>
-        <label>Barva dělicích čar<input id="line-color" type="color" value="#4488aa"></label>
-        <p class="wide muted">Hodnoty jsou v °C, % a hPa. Data se obnovují každých 10 minut.</p>
+        <label class="weather-only">Barvy názvů<select id="label-mode"><option value="shared">Společná</option><option value="each">Každá zvlášť</option></select></label>
+        <label class="weather-only">Společná barva názvů<input id="label-shared" type="color" value="#66ccff"></label>
+        <label class="label-each weather-only" hidden>Název teploty<input id="label-0" type="color" value="#66ccff"></label>
+        <label class="label-each weather-only" hidden>Název vlhkosti<input id="label-1" type="color" value="#66ccff"></label>
+        <label class="label-each weather-only" hidden>Název tlaku<input id="label-2" type="color" value="#66ccff"></label>
+        <label class="weather-only">Dělicí čáry<select id="weather-lines"><option value="true" selected>Ano</option><option value="false">Ne</option></select></label>
+        <label class="weather-only">Barva dělicích čar<input id="line-color" type="color" value="#4488aa"></label>
+        <p class="wide muted weather-only">Hodnoty jsou v °C, % a hPa. Data se obnovují každých 10 minut.</p>
       </div>
       <button class="primary">Uložit obrazovku</button>
     </form>

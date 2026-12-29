@@ -18,8 +18,8 @@ struct ScreenConfig {
     static constexpr uint32_t InheritColor = 0x1000000;
     uint32_t color = 0xff9f43, background = 0, colonColor = InheritColor;
     ScreenFont font = ScreenFont::Bitmap;
-    uint8_t scale = 0, align = 1, speed = 16;
-    bool clock = true, weather = false, blink = false, scroll = false, autoScroll = true, nativeScroll = false, lowercase = false;
+    uint8_t scale = 0, align = 1, speed = 16, scrollLevel = 1;
+    bool clock = true, weather = false, composite = false, blink = false, scroll = false, autoScroll = true, nativeScroll = false, lowercase = false;
     TextEffect textEffect = TextEffect::None;
     uint32_t effectColor = 0x00aaff;
     uint16_t pauseMs = 0;
@@ -29,6 +29,7 @@ struct ScreenConfig {
     uint32_t labelColors[3] = {0x66ccff, 0x66ccff, 0x66ccff};
     uint32_t lineColor = 0x4488aa;
     bool showLines = true;
+    uint32_t clockColor = 0xff9f43;
 };
 
 struct PlaylistEntry {

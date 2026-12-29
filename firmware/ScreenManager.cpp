@@ -4,6 +4,9 @@
 void ScreenManager::activate(const Config& cfg, uint32_t requested, uint32_t now, Transition transition) {
     const int index = cfg.index(requested);
     if (index < 0) return;
+    const auto& item = cfg.screens[index];
+    // Native text owns the panel animation; intermediate RGB frames cannot track its position.
+    if (nativeText() || item.nativeScroll) transition = Transition::None;
     if (screen && !blank && id != requested && transition != Transition::None) {
         outgoing = current;
         effect = transition;
@@ -14,10 +17,10 @@ void ScreenManager::activate(const Config& cfg, uint32_t requested, uint32_t now
     fallbackOffMode = false;
     notificationActive = false;
     syncPause(now);
-    const auto& item = cfg.screens[index];
     selected = &item;
     id = item.id;
-    screen = item.weather ? static_cast<Screen*>(&weather) :
+    screen = item.composite ? static_cast<Screen*>(&composite) :
+             item.weather ? static_cast<Screen*>(&weather) :
              item.clock ? static_cast<Screen*>(&clock) : static_cast<Screen*>(&text);
     screen->begin(item, now);
     blank = false;
@@ -170,7 +173,8 @@ bool ScreenManager::tick(const Config& cfg, uint32_t now, const std::tm* time) {
         }
         return stepTransition(now);
     }
-    if (!screen || (!due && now - last < screen->intervalMs())) return false;
+    if (!screen || (screen == &composite && composite.busy()) ||
+        (!due && now - last < screen->intervalMs())) return false;
     last = now;
     const bool forced = due;
     due = false;

@@ -74,6 +74,19 @@ async function main() {
             if (endpoint === '/api/screens') {
                 if (method === 'POST') {
                     const data = req.postDataJSON();
+                    if (data.type === 'composite') {
+                        assert.equal(data.scrollLevel, 2);
+                        assert.equal(data.speed, 8);
+                        assert.equal(data.station, '0565');
+                        assert.equal(data.text, 'Běžící zpráva');
+                        assert.equal(data.clockColor, 0x00ff00);
+                        assert.equal(data.showLines, true);
+                        assert.equal(data.lineColor, 0x123456);
+                        assert.equal(data.nativeScroll, false);
+                        assert.equal(data.scale, 1);
+                        savedScreens.push({...data, id: 5});
+                        return json({id: 5}, 201);
+                    }
                     if (data.type === 'weather') {
                         assert.equal(data.station, '0565');
                         assert.deepEqual(data.valueColors, [0xff0000, 0x00ff00, 0x0000ff]);
@@ -300,6 +313,21 @@ async function main() {
         await page.locator('#line-color').fill('#123456');
         await page.locator('#weather-lines').selectOption('false');
         assert(await page.locator('#line-color').isDisabled());
+        await page.getByRole('button', {name: 'Uložit obrazovku'}).click();
+        await page.getByText('Obrazovka uložena.').waitFor();
+        await page.getByRole('button', {name: 'Přidat obrazovku'}).click();
+        await page.locator('#screen-form [name=type]').selectOption('composite');
+        assert(await page.locator('#text-native-field').isHidden());
+        assert(await page.locator('#text-scale-field').isHidden());
+        assert(await page.locator('#weather-options').isVisible());
+        await page.locator('#weather-stations').selectOption('0565');
+        await page.locator('#screen-form [name=name]').fill('Kombinace');
+        await page.locator('#screen-form [name=text]').fill('Běžící zpráva');
+        await page.locator('#screen-form [name=clockColor]').fill('#00ff00');
+        await page.locator('#screen-form [name=compositeLine]').selectOption('true');
+        await page.locator('#screen-form [name=compositeLineColor]').fill('#123456');
+        await page.locator('#screen-form [name=scroll]').selectOption('true');
+        await page.locator('#screen-form [name=scrollLevel]').selectOption('2');
         await page.getByRole('button', {name: 'Uložit obrazovku'}).click();
         await page.getByText('Obrazovka uložena.').waitFor();
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

@@ -616,6 +616,134 @@ static void weatherTest() {
     puts("WXMET: validace, konfigurace a framebuffer: OK");
 }
 
+static void compositeScreenTest() {
+    JsonDocument doc;
+    assert(!deserializeJson(doc, R"({"type":"composite","name":"Přehled","color":16711680,"background":0,"clockColor":65280,"station":"0565","valueColors":[255,65535,16777215],"font":"classic","text":"A","scale":1,"align":0,"speed":120,"scroll":true,"autoScroll":true,"nativeScroll":true,"lowercase":true})"));
+    ScreenConfig settings;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), settings));
+    assert(settings.composite && !settings.nativeScroll && settings.scale == 1);
+    settings.showLines = true;
+    settings.lineColor = 0x123456;
+    ConfigManager::screenTo(doc.to<JsonObject>(), settings);
+    ScreenConfig copy;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), copy) && copy.composite && copy.clockColor == 65280);
+    WeatherReading reading{};
+    reading.present[0] = reading.present[1] = reading.present[2] = true;
+    reading.temperature = 6.5f;
+    reading.humidity = 70;
+    reading.pressure = 1013;
+    CompositeScreen combined;
+    combined.begin(copy, 0);
+    combined.setReading(reading, "0565");
+    combined.setTransport(300, true, false, false);
+    assert(copy.scrollLevel == 3 && combined.level() == 3);
+    std::tm time{};
+    time.tm_hour = 12; time.tm_min = 34; time.tm_sec = 56;
+    Frame first, moved, unchanged;
+    combined.update(0, &time);
+    combined.render(first);
+    const size_t line = (7 * Frame::width + 2) * 3;
+    assert(first.rgb[line] == 0x12 && first.rgb[line + 1] == 0x34 && first.rgb[line + 2] == 0x56);
+    auto hasColor = [&](int left, int right, uint32_t color) {
+        for (int y = 0; y < 7; ++y) for (int x = left; x < right; ++x) {
+            const size_t p = (y * Frame::width + x) * 3;
+            if (first.rgb[p] == (color >> 16) && first.rgb[p+1] == ((color >> 8) & 255) &&
+                first.rgb[p+2] == (color & 255)) return true;
+        }
+        return false;
+    };
+    assert(hasColor(0, 20, 0x00ff00));
+    assert(hasColor(20, 48, 0x0000ff));
+    assert(hasColor(48, 64, 0x00ffff));
+    auto cyan = [&](int x, int y) {
+        const size_t p = (y * Frame::width + x) * 3;
+        return first.rgb[p] == 0 && first.rgb[p+1] == 255 && first.rgb[p+2] == 255;
+    };
+    assert(cyan(61, 1) && cyan(63, 5));
+    assert(cyan(63, 2) && cyan(62, 3) && cyan(61, 4));
+    int percentPixels = 0;
+    for (int y = 1; y <= 5; ++y) for (int x = 60; x <= 64; ++x) percentPixels += cyan(x, y);
+    assert(percentPixels == 5);
+    assert(hasColor(64, 96, 0xffffff));
+    bool pressureAtEdge = false;
+    for (int y = 1; y <= 5; ++y) {
+        const size_t p = (y * Frame::width + Frame::width - 1) * 3;
+        pressureAtEdge |= first.rgb[p] == 255 && first.rgb[p+1] == 255 && first.rgb[p+2] == 255;
+    }
+    assert(pressureAtEdge);
+    combined.update(500, &time);
+    combined.render(moved);
+    assert(!(first == moved));
+    combined.update(501, &time);
+    combined.render(unchanged);
+    assert(moved == unchanged);
+    ScreenConfig slow = copy;
+    slow.scrollLevel = 1;
+    CompositeScreen slowScreen;
+    slowScreen.begin(slow, 0);
+    slowScreen.setReading(reading, "0565");
+    slowScreen.setTransport(300, true, false, false);
+    slowScreen.update(0, &time);
+    slowScreen.setTransport(900, true, false, true);
+    assert(slowScreen.busy());
+    slowScreen.setTransport(300, true, false, false);
+    assert(!slowScreen.busy());
+    Frame slowStart;
+    slowScreen.render(slowStart);
+    slowScreen.update(1000, &time);
+    slowScreen.render(unchanged);
+    assert(slowScreen.level() == 1 && !(moved == unchanged));
+    // Even after a long transfer, each step moves exactly one pixel.
+    for (int y = 9; y < Frame::height; ++y) for (int x = 0; x < Frame::width - 1; ++x) {
+        const size_t dst = (y * Frame::width + x) * 3;
+        const size_t src = dst + 3;
+        for (int c = 0; c < 3; ++c) assert(unchanged.rgb[dst+c] == slowStart.rgb[src+c]);
+    }
+    for (unsigned level : {4u, 5u}) {
+        ScreenConfig fast = copy;
+        fast.scrollLevel = level;
+        strcpy(fast.text, "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        CompositeScreen screen;
+        screen.begin(fast, 0);
+        screen.setTransport(300, true, false, false);
+        screen.update(0, &time);
+        Frame before, after;
+        screen.render(before);
+        screen.update(1000, &time);
+        screen.render(after);
+        const int step = level == 4 ? 8 : 12;
+        for (int y = 9; y < Frame::height; ++y) for (int x = 0; x < 80; ++x) {
+            const size_t dst = (y * Frame::width + x) * 3;
+            for (int c = 0; c < 3; ++c) assert(after.rgb[dst+c] == before.rgb[dst + step*3+c]);
+        }
+    }
+    doc["scrollLevel"] = 6;
+    assert(!ConfigManager::screenFrom(doc.as<JsonObjectConst>(), slow));
+    doc["scrollLevel"] = 0;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), slow));
+    slowScreen.begin(slow, 0);
+    assert(slowScreen.effectiveSpeed() == 0);
+    combined.update(5000, &time);
+    combined.render(unchanged);
+    for (size_t p = 0; p < Frame::bytes / 2; ++p) assert(first.rgb[p] == unchanged.rgb[p]);
+    Config cfg;
+    cfg.screenCount = 2;
+    cfg.screens[0].clock = false;
+    cfg.screens[0].font = ScreenFont::Classic;
+    cfg.screens[0].scroll = true;
+    cfg.screens[0].nativeScroll = true;
+    strcpy(cfg.screens[0].text, "Běží");
+    cfg.screens[1] = copy;
+    cfg.screens[1].id = 2;
+    ScreenManager screens;
+    screens.activate(cfg, 1, 0);
+    screens.tick(cfg, 0, nullptr);
+    assert(screens.nativeText());
+    screens.activate(cfg, 2, 1000, Transition::Fade);
+    assert(!screens.animating());
+    puts("Kombinovaná obrazovka, adaptivní posun a přepnutí z nativního textu: OK");
+}
+
 int main() {
     packetTest();
     graphicsTest();
@@ -630,6 +758,7 @@ int main() {
     nativeTextTest();
     validationTest();
     weatherTest();
+    compositeScreenTest();
     weatherFallbackTest();
     notificationTest();
 }
