@@ -10,9 +10,13 @@
 class ScreenManager {
 public:
     void activate(const Config& cfg, uint32_t id, uint32_t now, Transition effect = Transition::None);
+    bool startPlaylist(const Config& cfg, uint32_t now);
+    void stopPlaylist(const Config& cfg, uint32_t now);
+    void cancelPlaylist() { playlist.stop(); beforePlaylist = 0; }
     void weatherFallback(const ScreenConfig* clock, bool off, uint32_t now);
     void notify(const NotificationMessage& message, uint32_t now);
     void nativeConfirmed(bool confirmed, bool ready, uint32_t now);
+    void nativeRejected();
     bool fallbackOff() const { return fallbackOffMode && !blank && !notificationActive; }
     void clear(uint32_t now) { blank = true; notificationActive = false; syncPause(now); due = true; effect = Transition::None; }
     bool tick(const Config& cfg, uint32_t now, const std::tm* time);
@@ -23,6 +27,7 @@ public:
     uint32_t compositeSpeed() const { return composite.effectiveSpeed(); }
     uint8_t compositeLevel() const { return composite.level(); }
     const ScreenConfig* nativeText() const {
+        if (nativePassFallback && !notificationActive) return nullptr;
         // Some panels ignore the native text background. RGB rendering preserves it.
         const ScreenConfig* text = notificationActive ? &notice.screen : selected;
         return (notificationActive || (!fallbackClock && !fallbackOffMode)) && scrolling() && !animating() &&
@@ -36,9 +41,11 @@ public:
     }
     void setTransport(uint32_t ms, bool ready, bool inFlight, bool pending) {
         composite.setTransport(ms, ready, inFlight, pending);
+        transportReady = ready && !inFlight && !pending;
     }
     PlaylistManager playlist;
 private:
+    uint32_t beforePlaylist = 0;
     const ScreenConfig* fallbackClock = nullptr;
     NotificationMessage notice;
     TextScreen noticeText;
@@ -56,6 +63,9 @@ private:
     Transition effect = Transition::None;
     uint32_t transitionStart = 0;
     uint16_t transitionMs = 0;
+    bool transportReady = false, passStarted = false, passAwaiting = false, nativePassFallback = false;
+    uint32_t passAckAt = 0;
+    bool stepSinglePass(TextScreen& target, uint32_t now);
     bool stepTransition(uint32_t now);
     void advancePlaylist(const Config& cfg, uint32_t now, const std::tm* time);
     uint32_t id = 0, last = 0;

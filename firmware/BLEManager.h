@@ -9,7 +9,7 @@ public:
     static constexpr size_t MaxDevices = 16;
     struct Status {
         const char* state = "starting";
-        bool connected = false, ready = false, scanning = false, inFlight = false, confirmed = false, native = false;
+        bool connected = false, ready = false, scanning = false, inFlight = false, confirmed = false, native = false, nativeRejected = false;
         uint8_t model = 0, passwordFlag = 0, waiting = 0;
         uint16_t mtu = 0;
         int16_t rssi = 0;
@@ -57,7 +57,7 @@ private:
     size_t count = 0;
     Frame wanted, confirmed, sending;
     ScreenConfig nativeSettings;
-    uint32_t nativeRevision = 0, nativeSent = 0, nativeRejected = 0, nativePublishedRevision = 0;
+    uint32_t nativeRevision = 0, nativeSent = 0, nativeRejected = 0, nativePublishedRevision = 0, nativeRejectedPublishedRevision = 0;
     bool autoOff = false;
     bool nativeWanted = false;
     uint32_t generation = 0, confirmedId = 0;

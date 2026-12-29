@@ -14,7 +14,8 @@ bool textOptions(JsonObjectConst o, ScreenConfig& s) {
     if ((!o["autoScroll"].isNull() && !getBool(o, "autoScroll", s.autoScroll)) ||
         (!o["lowercase"].isNull() && !getBool(o, "lowercase", s.lowercase)) ||
         (!o["nativeScroll"].isNull() && !getBool(o, "nativeScroll", s.nativeScroll)) ||
-        (!o["reverseScroll"].isNull() && !getBool(o, "reverseScroll", s.reverseScroll))) return false;
+        (!o["reverseScroll"].isNull() && !getBool(o, "reverseScroll", s.reverseScroll)) ||
+        (!o["singlePass"].isNull() && !getBool(o, "singlePass", s.singlePass))) return false;
     if (!o["scale"].isNull()) {
         if (!bounded(o["scale"], 0, 2)) return false;
         s.scale = o["scale"];
@@ -37,12 +38,12 @@ bool textOptions(JsonObjectConst o, ScreenConfig& s) {
 }
 void copyToScreen(const NotificationSettings& n, ScreenConfig& s) {
     s.scale = n.scale; s.autoScroll = n.autoScroll; s.lowercase = n.lowercase;
-    s.nativeScroll = n.nativeScroll; s.reverseScroll = n.reverseScroll;
+    s.nativeScroll = n.nativeScroll; s.reverseScroll = n.reverseScroll; s.singlePass = n.singlePass;
     s.pauseMs = n.pauseMs; s.effectColor = n.effectColor; s.textEffect = n.textEffect;
 }
 void copyFromScreen(NotificationSettings& n, const ScreenConfig& s) {
     n.scale = s.scale; n.autoScroll = s.autoScroll; n.lowercase = s.lowercase;
-    n.nativeScroll = s.nativeScroll; n.reverseScroll = s.reverseScroll;
+    n.nativeScroll = s.nativeScroll; n.reverseScroll = s.reverseScroll; n.singlePass = s.singlePass;
     n.pauseMs = s.pauseMs; n.effectColor = s.effectColor; n.textEffect = s.textEffect;
 }
 }
@@ -71,6 +72,7 @@ bool NotificationData::settingsFrom(JsonObjectConst o, NotificationSettings& set
     copyToScreen(n, text);
     if (!textOptions(o, text)) return false;
     copyFromScreen(n, text);
+    if (n.singlePass && n.endOnPasses && n.passes != 1) return false;
     if (n.nativeScroll) n.background = 0;
     settings = n;
     return true;
@@ -83,7 +85,7 @@ void NotificationData::settingsTo(JsonObject o, const NotificationSettings& s, b
     o["font"] = s.font == ScreenFont::Bold ? "bold" : "classic";
     o["speed"] = s.speed; o["align"] = s.align; o["scroll"] = s.scroll;
     o["scale"] = s.scale; o["autoScroll"] = s.autoScroll; o["lowercase"] = s.lowercase;
-    o["nativeScroll"] = s.nativeScroll; o["reverseScroll"] = s.reverseScroll;
+    o["nativeScroll"] = s.nativeScroll; o["reverseScroll"] = s.reverseScroll; o["singlePass"] = s.singlePass;
     o["pauseMs"] = s.pauseMs; o["effectColor"] = s.effectColor;
     o["textEffect"] = s.textEffect == TextEffect::Gradient ? "gradient" :
                       s.textEffect == TextEffect::Rainbow ? "rainbow" : "none";
@@ -136,6 +138,11 @@ bool NotificationData::messageFrom(JsonObjectConst o, const NotificationSettings
         else if (o["endMode"] == "passes") m.endOnPasses = true;
         else return false;
     }
+    if (s.singlePass && m.endOnPasses && m.passes != 1) return false;
+    if (s.singlePass) s.scroll = true;
+    // Native text uses a black tail; RGB text can stop at the edge directly.
+    s.nativeGap = (s.singlePass || (m.endOnPasses && m.passes == 1)) && s.nativeScroll && !s.pauseMs;
+    if (s.nativeGap) s.singlePass = false;
     m.durationMs = duration * 1000;
     result = m;
     return true;

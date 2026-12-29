@@ -305,6 +305,7 @@ function kind(font) {
   $('text-scale-field').hidden = composite;
   $('text-speed-field').hidden = composite;
   $('text-native-field').hidden = composite;
+  $('single-pass-field').hidden = composite;
   $('font-field').hidden = weather;
   $('foreground-field').hidden = weather;
   $('weather-station').disabled = !weather && !composite;
@@ -331,6 +332,7 @@ function syncEffects() {
   const form = screenForm.elements;
   $('effect-color').hidden = form.textEffect.value !== 'gradient';
   $('pause-notice').hidden = !yes(form.nativeScroll) || Number(form.pauseMs.value) === 0;
+  $('single-pass-notice').hidden = form.type.value !== 'text' || !yes(form.singlePass) || !yes(form.nativeScroll) || Number(form.pauseMs.value) !== 0;
 }
 function loadEditor(screen = {id: 0, name: '', type: 'text', color: 0xff9f43, background: 0, clockColor: 0xff9f43, text: '', scale: 0,
   align: 1, speed: 16, blink: false, scroll: false, autoScroll: true, nativeScroll: false, lowercase: true,
@@ -374,6 +376,12 @@ screenForm.elements.type.addEventListener('change', () => {
     setYes(screenForm.elements.nativeScroll, false);
   }
   syncBackground();
+});
+screenForm.elements.singlePass.addEventListener('change', () => {
+  if (screenForm.elements.type.value === 'text' && yes(screenForm.elements.singlePass))
+    setYes(screenForm.elements.nativeScroll, true);
+  syncBackground();
+  syncEffects();
 });
 screenForm.elements.nativeScroll.addEventListener('change', () => { syncBackground(); syncEffects(); });
 screenForm.elements.compositeLine.addEventListener('change', () => {
@@ -437,6 +445,7 @@ screenForm.addEventListener('submit', event => {
       blink: yes(form.blink), autoScroll: yes(form.autoScroll), scroll: yes(form.scroll),
       nativeScroll: form.type.value === 'text' && yes(form.nativeScroll), lowercase: yes(form.lowercase),
       textEffect: form.textEffect.value, effectColor: parseInt(form.effectColor.value.slice(1), 16),
+      singlePass: form.type.value === 'text' && yes(form.singlePass),
       reverseScroll: form.reverseScroll.value === 'right', pauseMs: Number(form.pauseMs.value)
     };
     if (data.type === 'weather' || data.type === 'composite') {
@@ -751,14 +760,14 @@ function notificationSettings() {
     background: parseInt(f.background.value.slice(1), 16), font: f.font.value,
     align: Number(f.align.value), speed: Number(f.speed.value), scroll: f.scroll.value === 'true',
     scale: Number(f.scale.value), lowercase: f.lowercase.value === 'true',
-    autoScroll: f.autoScroll.value === 'true', nativeScroll: f.nativeScroll.value === 'true',
+    autoScroll: f.autoScroll.value === 'true', nativeScroll: f.nativeScroll.value === 'true', singlePass: f.singlePass.value === 'true',
     reverseScroll: f.reverseScroll.value === 'true', pauseMs: Number(f.pauseMs.value),
     textEffect: f.textEffect.value, effectColor: parseInt(f.effectColor.value.slice(1), 16)};
 }
 async function loadNotifications() {
   const s = await api('/api/notifications/config');
   const f = notificationForm.elements;
-  for (const key of ['webhookEnabled','duration','endMode','passes','font','align','speed','scroll','scale','lowercase','autoScroll','nativeScroll','reverseScroll','pauseMs','textEffect'])
+  for (const key of ['webhookEnabled','duration','endMode','passes','font','align','speed','scroll','scale','lowercase','autoScroll','nativeScroll','singlePass','reverseScroll','pauseMs','textEffect'])
     f[key].value = String(s[key]);
   f.color.value = colorHex(s.color); f.background.value = colorHex(s.background);
   f.effectColor.value = colorHex(s.effectColor);
@@ -778,8 +787,14 @@ function syncNotificationOptions() {
   const byPasses = f.endMode.value === 'passes';
   $('notification-passes').hidden = !byPasses;
   $('notification-passes-help').hidden = !byPasses;
+  f.passes.disabled = byPasses && f.singlePass.value === 'true';
+  if (f.passes.disabled) f.passes.value = '1';
 }
 notificationForm.elements.endMode.addEventListener('change', syncNotificationOptions);
+notificationForm.elements.singlePass.addEventListener('change', () => {
+  if (notificationForm.elements.singlePass.value === 'true') notificationForm.elements.nativeScroll.value = 'true';
+  syncNotificationOptions();
+});
 notificationForm.elements.nativeScroll.addEventListener('change', syncNotificationOptions);
 notificationForm.elements.textEffect.addEventListener('change', syncNotificationOptions);
 notificationForm.onsubmit = event => {
@@ -795,7 +810,7 @@ $('notification-json').onclick = () => {
     duration: s.duration, endMode: s.endMode, passes: s.passes,
     color: s.color, background: s.background, font: s.font,
     speed: s.speed, align: s.align, scroll: s.scroll, scale: s.scale, lowercase: s.lowercase,
-    autoScroll: s.autoScroll, nativeScroll: s.nativeScroll, reverseScroll: s.reverseScroll,
+    autoScroll: s.autoScroll, nativeScroll: s.nativeScroll, singlePass: s.singlePass, reverseScroll: s.reverseScroll,
     pauseMs: s.pauseMs, textEffect: s.textEffect, effectColor: s.effectColor}, null, 2);
 };
 $('notification-test').onsubmit = event => {

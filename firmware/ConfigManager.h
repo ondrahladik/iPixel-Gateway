@@ -23,7 +23,7 @@ struct ScreenConfig {
     TextEffect textEffect = TextEffect::None;
     uint32_t effectColor = 0x00aaff;
     uint16_t pauseMs = 0;
-    bool reverseScroll = false;
+    bool reverseScroll = false, singlePass = false, nativeGap = false;
     char station[33] = "";
     uint32_t valueColors[3] = {0xffffff, 0xffffff, 0xffffff};
     uint32_t labelColors[3] = {0x66ccff, 0x66ccff, 0x66ccff};
@@ -49,7 +49,7 @@ struct ScheduleEntry {
 struct NotificationSettings {
     bool webhookEnabled = true;
     uint16_t duration = 10, passes = 1;
-    bool endOnPasses = false;
+    bool endOnPasses = false, singlePass = false;
     uint32_t color = 0xffffff, background = 0;
     ScreenFont font = ScreenFont::Classic;
     uint8_t speed = 16, align = 1;

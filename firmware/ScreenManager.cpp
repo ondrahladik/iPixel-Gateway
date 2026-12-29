@@ -6,7 +6,9 @@ void ScreenManager::activate(const Config& cfg, uint32_t requested, uint32_t now
     if (index < 0) return;
     const auto& item = cfg.screens[index];
     // Native text owns the panel animation; intermediate RGB frames cannot track its position.
-    if (nativeText() || item.nativeScroll) transition = Transition::None;
+    if (nativeText() || item.nativeScroll || item.singlePass) transition = Transition::None;
+    passStarted = passAwaiting = false;
+    nativePassFallback = false;
     if (screen && !blank && id != requested && transition != Transition::None) {
         outgoing = current;
         effect = transition;
@@ -27,11 +29,32 @@ void ScreenManager::activate(const Config& cfg, uint32_t requested, uint32_t now
     due = true;
 }
 
+bool ScreenManager::startPlaylist(const Config& cfg, uint32_t now) {
+    if (playlist.running()) return true;
+    const bool daily = cfg.playlistMode == PlaylistMode::Daily;
+    if (cfg.playlistMode == PlaylistMode::Combined && !cfg.scheduleCount) return false;
+    const bool started = daily ? playlist.startDaily(cfg.scheduleCount) : playlist.start(cfg.entryCount, now);
+    if (!started) return false;
+    beforePlaylist = id;
+    if (!daily) activate(cfg, cfg.entries[0].id, now, cfg.transition);
+    return true;
+}
+
+void ScreenManager::stopPlaylist(const Config& cfg, uint32_t now) {
+    if (!playlist.running() && !beforePlaylist) return;
+    playlist.stop();
+    const uint32_t previous = beforePlaylist;
+    beforePlaylist = 0;
+    if (cfg.index(previous) >= 0) activate(cfg, previous, now, cfg.transition);
+    else if (cfg.index(cfg.active) >= 0) activate(cfg, cfg.active, now, cfg.transition);
+}
+
 void ScreenManager::weatherFallback(const ScreenConfig* clock, bool off, uint32_t now) {
     if (fallbackClock == clock && fallbackOffMode == off) return;
 
     fallbackClock = clock;
     fallbackOffMode = off;
+    passStarted = passAwaiting = false;
     syncPause(now);
     effect = Transition::None;
     due = true;
@@ -46,6 +69,7 @@ void ScreenManager::syncPause(uint32_t now) {
 
 void ScreenManager::notify(const NotificationMessage& message, uint32_t now) {
     if (!notificationActive) noticePriorBlank = blank;
+    passStarted = passAwaiting = false;
     notice = message;
     noticeText.begin(notice.screen, now);
     noticeStarted = now;
@@ -54,6 +78,23 @@ void ScreenManager::notify(const NotificationMessage& message, uint32_t now) {
     syncPause(now);
     effect = Transition::None;
     blank = false;
+    due = true;
+}
+
+void ScreenManager::nativeRejected() {
+    if (notificationActive && notice.screen.nativeGap && nativeText()) {
+        notice.screen.nativeGap = false;
+        notice.screen.nativeScroll = false;
+        notice.screen.singlePass = true;
+        noticeText.begin(notice.screen, noticeStarted);
+        passStarted = passAwaiting = false;
+        due = true;
+        return;
+    }
+    if (notificationActive || !selected || !selected->singlePass || !nativeText()) return;
+    nativePassFallback = true;
+    passStarted = passAwaiting = false;
+    text.restartSinglePass();
     due = true;
 }
 
@@ -70,6 +111,11 @@ void ScreenManager::nativeConfirmed(bool confirmed, bool ready, uint32_t now) {
     } else if (now - noticeStarted >= 10000) {
         // If native text was not accepted, return to the RGB path.
         notice.screen.nativeScroll = false;
+        if (notice.screen.nativeGap) {
+            notice.screen.nativeGap = false;
+            notice.screen.singlePass = true;
+            passStarted = passAwaiting = false;
+        }
         noticeText.begin(notice.screen, now);
         due = true;
     }
@@ -95,8 +141,10 @@ void ScreenManager::advancePlaylist(const Config& cfg, uint32_t now, const std::
             return;
         const auto next = cfg.schedule[playlist.index()].id;
         if (next != id || blank) activate(cfg, next, now, cfg.transition);
-    } else if (playlist.advance(cfg.entryCount, cfg.repeat, cfg.entries[playlist.index()].seconds, now)) {
-        activate(cfg, cfg.entries[playlist.index()].id, now, cfg.transition);
+    } else {
+        const bool changed = playlist.advance(cfg.entryCount, cfg.repeat, cfg.entries[playlist.index()].seconds, now);
+        if (changed) activate(cfg, cfg.entries[playlist.index()].id, now, cfg.transition);
+        else if (!playlist.running()) stopPlaylist(cfg, now);
     }
 }
 
@@ -130,19 +178,42 @@ bool ScreenManager::stepTransition(uint32_t now) {
     return true;
 }
 
+bool ScreenManager::stepSinglePass(TextScreen& target, uint32_t now) {
+    if (passAwaiting) {
+        if (!transportReady) return false;
+        passAwaiting = false;
+        passAckAt = now;
+    }
+    if (passStarted) {
+        if (target.completedPasses()) return false;
+        const uint32_t interval = (1000u + target.scrollSpeed() - 1) / target.scrollSpeed();
+        if (now - passAckAt < interval) return false;
+        target.stepSinglePass();
+    }
+    target.render(candidate);
+    current = candidate;
+    passStarted = passAwaiting = true;
+    due = false;
+    return true;
+}
+
 bool ScreenManager::tick(const Config& cfg, uint32_t now, const std::tm* time) {
     const bool waitNative = notificationActive && notice.endOnPasses && nativeText() && !nativePassReady;
     if (notificationActive && notice.endOnPasses && !waitNative) noticeText.update(now, time);
-    const bool countPasses = notificationActive && notice.endOnPasses && noticeText.isScrolling();
+    const bool countPasses = notificationActive && notice.endOnPasses &&
+        (noticeText.isScrolling() || (notice.screen.singlePass && noticeText.completedPasses()));
     if (notificationActive && !waitNative &&
         (countPasses ? noticeText.completedPasses() >= notice.passes :
                        now - noticeStarted >= notice.durationMs)) {
         notificationActive = false;
+        passStarted = passAwaiting = false;
         blank = noticePriorBlank;
         syncPause(now);
         due = true;
     }
     if (notificationActive) {
+        if (notice.screen.singlePass && (noticeText.isScrolling() || noticeText.completedPasses()))
+            return stepSinglePass(noticeText, now);
         if (!due && now - last < noticeText.intervalMs()) return false;
         last = now;
         const bool forced = due;
@@ -173,6 +244,9 @@ bool ScreenManager::tick(const Config& cfg, uint32_t now, const std::tm* time) {
         }
         return stepTransition(now);
     }
+    if (!blank && screen == &text && selected && selected->singlePass &&
+        (!selected->nativeScroll || selected->pauseMs || nativePassFallback) &&
+        (text.isScrolling() || text.completedPasses())) return stepSinglePass(text, now);
     if (!screen || (screen == &composite && composite.busy()) ||
         (!due && now - last < screen->intervalMs())) return false;
     last = now;

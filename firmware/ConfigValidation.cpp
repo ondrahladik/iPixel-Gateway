@@ -152,7 +152,9 @@ bool ConfigManager::screenFrom(JsonObjectConst o, ScreenConfig& s) {
     if (!getBool(o, "scroll", s.scroll) || !getBool(o, "autoScroll", s.autoScroll) ||
         (!o["nativeScroll"].isNull() && !getBool(o, "nativeScroll", s.nativeScroll)) ||
         (!o["lowercase"].isNull() && !getBool(o, "lowercase", s.lowercase)) ||
-        (!o["reverseScroll"].isNull() && !getBool(o, "reverseScroll", s.reverseScroll))) return false;
+        (!o["reverseScroll"].isNull() && !getBool(o, "reverseScroll", s.reverseScroll)) ||
+        (!o["singlePass"].isNull() && !getBool(o, "singlePass", s.singlePass))) return false;
+    if (o["singlePass"].isNull()) s.singlePass = false;
     if (!o["pauseMs"].isNull()) {
         if (!bounded(o["pauseMs"], 0, 5000)) return false;
         s.pauseMs = o["pauseMs"];
@@ -170,6 +172,7 @@ bool ConfigManager::screenFrom(JsonObjectConst o, ScreenConfig& s) {
         else return false;
     }
     if (s.composite) {
+        s.singlePass = false;
         // Older backups store speed in pixels per second.
         s.scrollLevel = s.speed == 0 ? 0 : s.speed <= 16 ? 1 : s.speed <= 40 ? 2 : 3;
         if (!o["scrollLevel"].isNull()) {
@@ -222,6 +225,7 @@ void ConfigManager::screenTo(JsonObject o, const ScreenConfig& s) {
     o["nativeScroll"] = s.nativeScroll;
     o["lowercase"] = s.lowercase;
     o["reverseScroll"] = s.reverseScroll;
+    o["singlePass"] = s.singlePass;
     o["pauseMs"] = s.pauseMs;
     o["effectColor"] = s.effectColor;
     o["textEffect"] = s.textEffect == TextEffect::Gradient ? "gradient" :

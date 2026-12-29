@@ -67,7 +67,9 @@ inline constexpr char WebPage[] = R"WEB(<!doctype html>
         <label>Posouvat při přesahu<select name="autoScroll" data-boolean><option value="true" selected>Ano</option><option value="false">Ne</option></select></label>
         <label>Směr posunu<select name="reverseScroll"><option value="left">Doleva</option><option value="right">Doprava</option></select></label>
         <label>Pauza mezi průchody (ms)<input name="pauseMs" type="number" min="0" max="5000" value="0"></label>
+        <label id="single-pass-field">Jeden průchod<select name="singlePass" data-boolean><option value="false" selected>Ne</option><option value="true">Ano</option></select></label>
         <label id="text-native-field" class="wide">Plynulý posun v displeji<select name="nativeScroll" data-boolean><option value="true">Ano</option><option value="false" selected>Ne</option></select></label>
+        <p id="single-pass-notice" class="wide" hidden>Za textem následuje černá mezera. Při dlouhém zobrazení se text může zopakovat.</p>
         <p id="pause-notice" class="wide" hidden>Při nastavené pauze vykresluje posun brána.</p>
       </div>
       <div id="composite-options" class="form-grid" hidden>
@@ -135,7 +137,7 @@ inline constexpr char WebPage[] = R"WEB(<!doctype html>
       <label>Ukončení notifikace<select name="endMode"><option value="duration">Podle doby</option><option value="passes">Podle počtu průchodů</option></select></label>
       <label id="notification-duration">Doba zobrazení (s)<input name="duration" type="number" min="1" max="3600" required></label>
       <label id="notification-passes">Počet průchodů<input name="passes" type="number" min="1" max="100" required></label>
-      <p id="notification-passes-help" hidden>Při plynulém posunu v displeji se počet průchodů odhaduje podle rychlosti textu. Pokud se text neposouvá, použije se doba zobrazení.</p>
+      <p id="notification-passes-help" hidden>Při nativním posunu se konec průchodu odhaduje. Pro černou mezeru zapněte Jeden průchod. Pokud se text neposouvá, použije se doba zobrazení.</p>
       <div class="form-grid">
         <label>Barva textu<input name="color" type="color"></label>
         <label>Barva pozadí<input name="background" type="color"></label>
@@ -150,6 +152,7 @@ inline constexpr char WebPage[] = R"WEB(<!doctype html>
         <label>Směr posunu<select name="reverseScroll"><option value="false">Doleva</option><option value="true">Doprava</option></select></label>
         <label>Pauza mezi průchody (ms)<input name="pauseMs" type="number" min="0" max="5000" required></label>
         <label>Plynulý posun v displeji<select name="nativeScroll"><option value="false">Ne</option><option value="true">Ano</option></select></label>
+        <label>Jeden průchod<select name="singlePass"><option value="false">Ne</option><option value="true">Ano</option></select></label>
         <label>Rychlost (px/s)<input name="speed" type="number" min="0" max="120" required></label>
       </div>
       <button class="primary">Uložit nastavení</button>

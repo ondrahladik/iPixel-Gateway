@@ -109,6 +109,7 @@ void WebServerManager::tick(uint32_t now) {
     ble.setAutoOff(!pattern && screens.fallbackOff());
     ble.setNative(pattern ? nullptr : screens.nativeText());
     const auto bleState = ble.status();
+    if (bleState.nativeRejected) screens.nativeRejected();
     screens.nativeConfirmed(bleState.native, bleState.ready && !bleState.inFlight, now);
     if (mutex) xSemaphoreGive(mutex);
 }

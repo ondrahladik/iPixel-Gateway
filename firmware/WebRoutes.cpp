@@ -60,7 +60,7 @@ void WebServerManager::screensRoute(httpd_method_t method, const String& uri, Js
         staging.active = id;
         if (commit(reply)) {
             pattern = false;
-            screens.playlist.stop();
+            screens.cancelPlaylist();
             screens.activate(cfg, id, now);
         }
     } else if (!activate && method == HTTP_PUT) {
@@ -87,7 +87,7 @@ void WebServerManager::screensRoute(httpd_method_t method, const String& uri, Js
         staging.scheduleCount = kept;
         if (staging.active == id) staging.active = staging.screens[0].id;
         if (commit(reply)) {
-            screens.playlist.stop();
+            screens.cancelPlaylist();
             pattern = false;
             screens.activate(cfg, screens.active() == id ? cfg.active : screens.active(), now);
         }
@@ -106,22 +106,17 @@ void WebServerManager::playlistRoute(httpd_method_t method, const String& uri, J
     } else if (method == HTTP_PUT && uri == "/api/playlist") {
         staging = cfg;
         if (!ConfigManager::playlistFrom(data, staging)) reply.error(422, "playlist", "Neplatné položky sekvence.");
-        else if (commit(reply)) screens.playlist.stop();
+        else if (commit(reply)) screens.stopPlaylist(cfg, millis());
     } else if (method == HTTP_POST && uri == "/api/playlist/start") {
-        const auto now = millis();
-        const bool daily = cfg.playlistMode == PlaylistMode::Daily;
-        const bool combinedReady = cfg.playlistMode != PlaylistMode::Combined || cfg.scheduleCount > 0;
-        const bool started = combinedReady && (daily ? screens.playlist.startDaily(cfg.scheduleCount)
-                                                     : screens.playlist.start(cfg.entryCount, now));
+        const bool started = screens.startPlaylist(cfg, millis());
         if (!started) {
             reply.error(409, "empty_playlist", "Vybraný režim sekvence je prázdný.");
         } else {
             pattern = false;
-            if (!daily) screens.activate(cfg, cfg.entries[0].id, now, cfg.transition);
             reply.json["ok"] = true;
         }
     } else if (method == HTTP_POST && uri == "/api/playlist/stop") {
-        screens.playlist.stop();
+        screens.stopPlaylist(cfg, millis());
         reply.json["ok"] = true;
     } else reply.error(405, "method", "Nepodporovaná metoda.");
 }
@@ -205,7 +200,7 @@ void WebServerManager::route(httpd_method_t method, const String& uri, JsonObjec
         }
         if (commit(reply)) {
             pattern = false;
-            screens.playlist.stop();
+            screens.cancelPlaylist();
             screens.activate(cfg, cfg.active, millis());
             wifi.rename(cfg.hostname);
             time.configure(cfg.tz, cfg.ntp);
@@ -224,7 +219,7 @@ void WebServerManager::route(httpd_method_t method, const String& uri, JsonObjec
             if (updateTime) time.configure(cfg.tz, cfg.ntp);
             if (activate) {
                 pattern = false;
-                screens.playlist.stop();
+                screens.cancelPlaylist();
                 screens.activate(cfg, cfg.active, millis());
             }
         }
@@ -251,7 +246,7 @@ void WebServerManager::route(httpd_method_t method, const String& uri, JsonObjec
         }
     } else if (uri == "/api/display/clear" || uri == "/api/display/resume") {
         pattern = false;
-        screens.playlist.stop();
+        screens.cancelPlaylist();
         if (uri.endsWith("/clear")) {
             screens.clear(millis());
             snapshot.clear(0);
@@ -269,7 +264,7 @@ void WebServerManager::route(httpd_method_t method, const String& uri, JsonObjec
             return;
         }
         pattern = true;
-        screens.playlist.stop();
+        screens.cancelPlaylist();
         snapshot.clear(0x121212);
         snapshot.rect(0,0,96,1,0x444444);
         snapshot.rect(0,15,96,1,0x44aa44);

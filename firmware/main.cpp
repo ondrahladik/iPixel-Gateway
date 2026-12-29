@@ -40,12 +40,8 @@ void setup() {
     if (!ble.begin()) logger.add("Spuštění BLE úlohy selhalo");
     ble.configure(cfg);
     screens.activate(cfg, cfg.active, millis());
-    if (cfg.playlistMode == PlaylistMode::Daily && cfg.scheduleAutostart)
-        screens.playlist.startDaily(cfg.scheduleCount);
-    if (cfg.playlistMode == PlaylistMode::Combined && cfg.scheduleAutostart && cfg.scheduleCount && cfg.entryCount) {
-        screens.playlist.start(cfg.entryCount, millis());
-        screens.activate(cfg, cfg.entries[0].id, millis());
-    }
+    if (cfg.playlistMode != PlaylistMode::Interval && cfg.scheduleAutostart)
+        screens.startPlaylist(cfg, millis());
     screens.tick(cfg, millis(), nullptr);
     ble.publish(screens.frame());
     if (!web.begin()) logger.add("Spuštění HTTP serveru selhalo");

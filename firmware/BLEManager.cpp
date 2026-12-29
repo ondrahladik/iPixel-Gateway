@@ -68,6 +68,7 @@ BLEManager::Status BLEManager::status() {
     Lock lock(mutex);
     Status out = shared;
     out.native = out.native && nativeWanted && nativePublishedRevision == nativeRevision;
+    out.nativeRejected = nativeWanted && nativeRejectedPublishedRevision == nativeRevision;
     out.scanning = out.scanning || scanRequest;
     out.desiredId = generation;
     out.confirmedId = confirmedId;
@@ -100,7 +101,8 @@ void BLEManager::setNative(const ScreenConfig* settings) {
         nativeSettings.font != settings->font || nativeSettings.scale != settings->scale ||
         nativeSettings.speed != settings->speed || nativeSettings.lowercase != settings->lowercase ||
         nativeSettings.textEffect != settings->textEffect || nativeSettings.effectColor != settings->effectColor ||
-        nativeSettings.reverseScroll != settings->reverseScroll);
+        nativeSettings.reverseScroll != settings->reverseScroll || nativeSettings.singlePass != settings->singlePass ||
+        nativeSettings.nativeGap != settings->nativeGap);
     if (nativeWanted == enabled && !changed) return;
     nativeWanted = enabled;
     if (enabled) nativeSettings = *settings;
@@ -145,6 +147,7 @@ void BLEManager::updateStatus() {
     Lock lock(mutex);
     shared = worker;
     nativePublishedRevision = nativeSent;
+    nativeRejectedPublishedRevision = nativeRejected;
 }
 
 void BLEManager::state(const char* value) {
@@ -338,6 +341,7 @@ bool BLEManager::apply(const Control& settings) {
         }
         ++worker.failed;
         nativeRejected = revision;
+        updateStatus();
         if (result != Result::Rejected) {
             log.add("Nativní text bez potvrzení, po obnově spojení použiji RGB");
             state(description(result));
