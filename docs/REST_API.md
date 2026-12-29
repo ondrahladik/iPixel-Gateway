@@ -40,7 +40,7 @@ Stavové kódy zahrnují 200, 201 (nová obrazovka), 202 (přijetí požadavku),
 
 ### wxmet.cz
 
-`GET /api/weather` vrací `station`, `busy`, `fresh`, `ageMs`, `httpCode` a hodnoty `temperature` (°C), `humidity` (%) a `pressure` (hPa). Chybějící nebo prošlé hodnoty jsou `null`. Kód `-1` značí selhání síťového požadavku a `-2` nedostatek paměti. Brána načítá data jen pro aktivní meteorologickou obrazovku. `fresh` označuje stáří úspěšného načtení do 60 minut, ne stáří měření na stanici. Po vypršení platnosti brána zobrazí hodiny nebo dočasně vypne displej, pokud hodiny nejsou nakonfigurované.
+`GET /api/weather` vrací `station`, `busy`, `fresh`, `ageMs`, `httpCode` a hodnoty `temperature` (°C), `humidity` (%) a `pressure` (hPa). Chybějící nebo prošlé hodnoty jsou `null`. Kód `-1` značí selhání síťového požadavku a `-2` nedostatek paměti. Brána načítá data pro aktivní meteorologickou nebo kombinovanou obrazovku. `fresh` označuje stáří úspěšného načtení do 60 minut, ne stáří měření na stanici. Čistě meteorologická obrazovka po vypršení platnosti zobrazí hodiny nebo dočasně vypne displej, pokud hodiny nejsou nakonfigurované. Kombinovaná obrazovka zachová čas a text a chybějící měření označí `--`.
 
 Odpověď obsahuje také `source` (`none`, `esp32`), `networkError`, `heapBefore`, `largestBlock`, `requiredHeap` a `stackFree`. Velikosti jsou v bajtech. Měření načítá ESP32 samostatně.
 
@@ -54,6 +54,14 @@ Pro `POST /api/screens` a `PUT /api/screens/{id}` použijte například
 
 Pole barev mají pořadí teplota, vlhkost, tlak. Prefix je hexadecimální řetězec, aby se zachovaly úvodní nuly. Volitelné pole `showLines` typu boolean ovládá dělicí čáry, výchozí hodnota je `true`. Editor nabízí stanice s `place=OUTDOOR` a `place=INDOOR` z [veřejného API WXMET](https://wxmet.cz/api/).
 
+Kombinovaná obrazovka používá `type:composite`. Vyžaduje `station`, tři `valueColors`, `clockColor` a textová pole stejně jako typ `text`. Volitelná pole `showLines` a `lineColor` ovládají vodorovnou čáru mezi řádky. `color` určuje barvu spodního textu a `background` celé pozadí. `font` je `classic` nebo `bold`, `scale` se nastaví na 1 a `nativeScroll` na `false` bez ohledu na požadavek. Horní řádek zobrazuje `HH:mm` vlevo a současně teplotu v °C, vlhkost v % a tlak v hPa vpravo. Hodnoty jsou posunuté o 3 pixely doprava a tlak končí u pravého okraje. Horní údaje používají malé bitmapové písmo. Při nesynchronizovaném čase zobrazuje `--:--`. `scrollLevel` vybírá úroveň 0 až 5. Úroveň 0 zastaví pohyb, ostatní posouvají text o 1, 2, 4, 8 a 12 pixelů na potvrzený snímek. Starší zálohy bez `scrollLevel` se převedou z `speed`. Při pomalém BLE se posun zpomalí. Přepnutí mezi nativním textem a kombinovanou obrazovkou je bez mezisnímků.
+
+`GET /api/status` při aktivní kombinované obrazovce vrací `compositeSpeed`, odhad rychlosti posunu v px/s podle posledního přenosu a `compositeLevel` se zvolenou úrovní. Diagnostika zároveň ukazuje dobu posledního BLE přenosu. Tyto údaje popisují plánování v bráně, ne naměřenou rychlost pohybu fyzických LED.
+
+```json
+{"type":"composite","name":"Přehled","station":"0565","text":"Zprávy dne","color":16777215,"background":0,"clockColor":16752451,"valueColors":[16711680,43775,65280],"font":"classic","scale":1,"align":0,"speed":20,"scroll":true,"autoScroll":true}
+```
+
 Textová obrazovka podporuje volitelné pole `nativeScroll` typu boolean. Hodnota `true` zapne posun řízený displejem, pokud je posun textu aktivní. Brána při zapnutí nastaví pozadí na černou. Výchozí hodnota je `false`. `GET /api/display` vrací `nativeText`, které označuje úspěšně potvrzený nativní text. V tomto režimu není k dispozici potvrzený RGB snímek. `GET /api/status` obsahuje také `largestHeapBlock`, velikost největšího volného bloku v bajtech.
 
 | Metoda a cesta | Tělo a výsledek |
@@ -66,7 +74,7 @@ Textová obrazovka podporuje volitelné pole `nativeScroll` typu boolean. Hodnot
 | `GET /api/playlist` | nastavení obou seznamů, `running` a při známé aktivní položce `index` od nuly |
 | `PUT /api/playlist` | uloží konfiguraci obou režimů a zastaví běžící sekvenci |
 | `POST /api/playlist/start` | spustí zvolený režim. Interval začíná první položkou a denní režim vybere obrazovku pro místní čas |
-| `POST /api/playlist/stop` | zastaví sekvenci na současné obrazovce |
+| `POST /api/playlist/stop` | zastaví sekvenci a obnoví obrazovku aktivní před jejím spuštěním |
 
 Tělo pro hodiny. `color`, `background` a volitelná `colonColor` jsou celá čísla RGB od 0 do 16777215. Hodnota `null` nebo vynechaná `colonColor` přebírá barvu číslic. `font` přijímá `bitmap` a `segment`. Vynechaný `font` zachovává kompatibilitu se sedmisegmentovými hodinami ze staršího API.
 
@@ -79,6 +87,8 @@ Tělo pro text. Název má 1–48 bajtů UTF-8. Text má nejvýše 240 bajtů UT
 ```json
 {"name":"Text","type":"text","text":"Ukázkový text","color":16777215,"background":0,"font":"bold","scale":0,"align":1,"speed":16,"scroll":false,"autoScroll":true,"nativeScroll":false}
 ```
+
+Volitelné pole `singlePass:true` u vlastního textu zapne jednorázový průchod. Při `nativeScroll:true` a nulové pauze brána přidá za text až 256 prázdných znaků, omezených velikostí paketu 12 KiB a 500 znaky. Displej zobrazí černou mezeru. Po jejím vyčerpání se může text zopakovat. Sekvence přepíná obrazovky podle nastavené doby. Při odmítnutí nativního paketu nebo nenulové pauze brána posouvá text po potvrzených RGB snímcích a po posledním kroku odešle černý snímek. Při nulové rychlosti se text zobrazí staticky.
 
 Text podporuje `textEffect` s hodnotami `none`, `gradient`, `rainbow`. U přechodu určuje `effectColor` koncovou RGB barvu. `reverseScroll:true` posouvá doprava. `pauseMs` určuje pauzu mezi průchody v rozsahu 0–5000 ms. Při nenulové pauze se používá vykreslování v bráně.
 
@@ -112,7 +122,7 @@ V režimu `combined` obsahuje každá položka `schedule` také `seconds` v rozs
 
 Ukončení určuje `endMode` s hodnotou `duration` nebo `passes`. Pole `passes` má rozsah 1–100. Samotné `passes` ve zprávě zvolí ukončení po průchodech. Samotné `duration` zvolí ukončení podle doby. Při `nativeScroll:true` zůstává posun plynulý v displeji. Displej neposílá potvrzení dokončeného průchodu, proto brána počet průchodů odhaduje podle své rychlosti a délky textu. Počítání začíná až po potvrzení nativního textu. Pokud potvrzení do 10 sekund od připravenosti displeje nepřijde, použije se RGB posun. Skutečné ukončení se může časově lišit. Pokud se zpráva neposouvá nebo má nulovou rychlost, použije se `duration`.
 
-Příklad zprávy pro webhook. Povinný je pouze `message` (1–240 bajtů UTF-8). Volitelné `duration` je v sekundách (1–3600), `color` a `background` jsou RGB čísla 0–16777215, `font` je `classic` nebo `bold`, `speed` je 0–120 px/s, `align` je 0/1/2 pro vlevo/střed/vpravo a `scroll` je boolean. Vynechané položky používají výchozí nastavení brány. Volitelné `scale` přijímá 0–2, `lowercase`, `autoScroll`, `nativeScroll` a `reverseScroll` jsou booleany. `pauseMs` je pauza 0–5000 ms, `textEffect` přijímá `none`, `gradient` nebo `rainbow` a `effectColor` je koncová RGB barva přechodu. Při `nativeScroll:true` se použije černé pozadí. Při nenulové pauze vykresluje posun brána. Podpora nativního posunu závisí na displeji.
+Příklad zprávy pro webhook. Povinný je pouze `message` (1–240 bajtů UTF-8). Volitelné `duration` je v sekundách (1–3600), `color` a `background` jsou RGB čísla 0–16777215, `font` je `classic` nebo `bold`, `speed` je 0–120 px/s, `align` je 0/1/2 pro vlevo/střed/vpravo a `scroll` je boolean. Vynechané položky používají výchozí nastavení brány. Volitelné `scale` přijímá 0–2, `lowercase`, `autoScroll`, `nativeScroll`, `singlePass` a `reverseScroll` jsou booleany. `singlePass:true` přidá při nativním posunu až 256 prázdných znaků. Po vyčerpání mezery se text může zopakovat. Při ukončení podle průchodů vyžaduje tato volba `passes:1`. Nativní posun s ukončením po jednom průchodu používá mezeru i bez této volby. `pauseMs` je pauza 0–5000 ms, `textEffect` přijímá `none`, `gradient` nebo `rainbow` a `effectColor` je koncová RGB barva přechodu. Při `nativeScroll:true` se použije černé pozadí. Při nenulové pauze vykresluje posun brána. Podpora nativního posunu závisí na displeji.
 
 ```json
 {"message":"Dvere otevreny","duration":15,"color":16711680,"background":0,"font":"bold","speed":20,"align":1,"scroll":true}

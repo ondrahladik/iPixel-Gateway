@@ -10,7 +10,7 @@ Samostatná FreeRTOS úloha vlastní NimBLE klienta a provádí discovery, inici
 | `WiFiManager`, `TimeManager` | připojení STA, fallback captive AP, mDNS a SNTP |
 | `ConfigManager`, `ConfigValidation` | verze konfigurace, perzistence a pravidla vstupů |
 | `GraphicsEngine`, `FontManager` | RGB rámec, clipping, bitmapy a UTF-8 |
-| `ScreenManager`, `ClockScreen`, `TextScreen`, `PlaylistManager` | společné rozhraní obrazovek, výběr podle ID, překreslování a sekvence |
+| `ScreenManager`, `ClockScreen`, `TextScreen`, `CompositeScreen`, `PlaylistManager` | společné rozhraní obrazovek, výběr podle ID, překreslování a sekvence |
 | `BLEManager`, `IPixelDisplay`, `IPixelProtocol` | spojení a zotavení, převzetí panelu, ATT fragmenty, ACK a binární paket |
 | `WeatherClient`, `WeatherData`, `WeatherScreen` | samostatné HTTP načítání WXMET, validace měření a vykreslení |
 | `NotificationService`, `NotificationData` | validace JSON a jednoprková fronta pro webhook |
@@ -19,6 +19,8 @@ Samostatná FreeRTOS úloha vlastní NimBLE klienta a provádí discovery, inici
 Každá uložená obrazovka má ID, název, typ a konfiguraci. Obrazovky stejného typu používají jednu vykreslovací instanci. Společné rozhraní nabízí inicializaci, aktualizaci, vykreslení a interval. Při doplnění dalšího typu přidejte konfiguraci a validaci, implementaci rozhraní `Screen` a volbu v `ScreenManager`.
 
 BLE má jeden požadovaný snímek a jeden snímek v přenosu. Pracovní snímek při inicializaci slouží také pro černý obraz. Každý požadavek s novými bity nahradí dřívější čekající obsah. Posun textu vychází z uplynulého času a uchovává zlomkovou část pixelu. Při animaci drží ScreenManager snímek před změnou a snímek nové obrazovky. Mezilehlé snímky přechodu používají stejný výstup jako obrazovky a pomalé BLE může mezisnímky přeskočit. Po výpadku pokračuje virtuální náhled. Nastavení přenosu se slučují podle poslední požadované hodnoty. Potvrzený snímek vzniká pouze po odpovídajícím ACK obrazu a zůstává navázaný na konkrétní BLE relaci.
+
+Při přepnutí z nativního textu nebo na něj se přechodová animace přeskočí. `CompositeScreen` skládá čas, tři hodnoty wxmet.cz a text do jediného RGB snímku bez dalšího framebufferu. Horní údaje kreslí malým bitmapovým písmem. Pokud BLE právě přenáší snímek, nový se nevyrábí. Doba posledního přenosu určuje interval vykreslování. Posun textu postupuje po krocích až po potvrzení předchozího snímku. Na fyzickém displeji je potřeba ověřit dosažitelnou rychlost; protokol neposkytuje doložené vrstvy pro samostatnou animaci spodního řádku.
 
 NVS obsahuje verzi konfigurace a JSON uložený jako jeden binární záznam. Wi-Fi konfigurace a přístupový token mají vlastní záznamy. Aktualizaci konfigurace zapisuje `ConfigManager` pouze při změně serializovaného stavu. Přechody mezi položkami playlistu a snímky hodin jsou provozní stav v RAM. Web je v aplikační flash a aktualizuje se společně s firmwarem.
 

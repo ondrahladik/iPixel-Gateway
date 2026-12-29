@@ -7,6 +7,8 @@ Hostitelské testy pokrývají vykreslování, protokol, konfiguraci a webové r
 - C++ test kontroluje CRC-32, hlavičku a velikost RGB snímku, pořadí barev, délku ATT fragmentů a formát notifikací.
 - Testy nativního textu kontrolují hlavičku, bitmapy, české UTF-8, barvy a CRC. Animaci, směr, rychlost a návrat k RGB při odmítnutí ověřte také na fyzickém displeji.
 - Test framebufferu kontroluje ořez, barvu pozadí, změnu obsahu, českou diakritiku a náhradu nepodporovaného znaku.
+- Testy notifikací kontrolují nativní černou mezeru, volbu jednoho průchodu a obnovu nastavení.
+- Jednorázový posun se testuje v obou směrech, při chybějícím potvrzení BLE a po odeslání černého snímku. Test nativního paketu kontroluje výplň, pořadí znaků, limit velikosti a CRC.
 - Testy hodin kontrolují pixely pro `00:00:00`, `23:59:59`, `--:--:--`, bitmapovou jedničku a barvu i blikání dvojteček. Posun se testuje při rychlostech 0–120 px/s, nepravidelných intervalech a přetečení `millis()`.
 - Test časového pásma kontroluje převod času před a po obou přechodech v roce 2026. Na Windows používá python-dateutil.
 - Testy playlistu kontrolují zastavení, opakování, délku položek a přetečení `millis()`. Denní rozvrh se ověřuje při čekání na NTP, před první položkou a přes půlnoc. Testují se také mezisnímky prolnutí, posunu a setření.
@@ -57,6 +59,8 @@ Před testem zaznamenejte typ ESP32, revizi MCU/BLE displeje, model, vyjednané 
 | Všech 1536 bodů | Zapněte diagnostiku a pošlete vzor. Zkontrolujte obě krajní řady, oddělovací čáry, rohy a RGB bodů (0,0), (1,0) a (2,0). Při vadě porovnejte volitelnou opravu prvních dvou pixelů a zaznamenejte, zda zabrala. |
 | Hodiny za provozu | Po NTP sledujte sekundy nejméně minutu. Porovnejte fyzický displej s požadovaným a potvrzeným náhledem. Zaznamenejte případný přeskok a přenosové časy. |
 | Posun textu | Zapněte posun a porovnejte 0, 10 a 120 px/s. Změřte posun podle času a sledujte dobu BLE přenosu v diagnostice. Při delším přenosu mohou mezisnímky chybět. |
+| Kombinovaná obrazovka | Vyberte stanici a zobrazte hodiny, počasí a spodní text. Zkontrolujte `HH:mm` vlevo, současnou teplotu, vlhkost a tlak s jednotkami uprostřed jednotlivých částí a volitelnou čáru s nastavenou barvou, české znaky, stav `--` při nedostupných datech a změnu rychlosti posunu při různých dobách BLE přenosu. Porovnejte rychlost v náhledu a na panelu. |
+| Přepnutí nativního textu | Do sekvence vložte nativně posouvaný text, hodiny a kombinovanou obrazovku. Nastavte prolnutí. Při přechodu z nativního textu a na něj očekávejte čisté okamžité přepnutí bez trhaných mezisnímků. Přechod mezi dvěma RGB obrazovkami má zvolenou animaci zachovat. |
 | Denní rozvrh a přechody | Vytvořte dvě položky několik minut od sebe a spusťte rozvrh. Ověřte přepnutí podle místního času, animaci, zachování aktivní položky a volitelný start po restartu. |
 | Výpadek internetu | Zastavte přístup k NTP se zachovanou Wi-Fi. Po dřívější úspěšné synchronizaci mají hodiny běžet dál. Po studeném startu bez NTP očekávejte `--:--:--`. |
 | Výpadek Wi-Fi | Vypněte AP/router nejméně na dvě minuty. Displej má pokračovat přes BLE a brána má nabídnout konfigurační AP. Po obnovení sítě ověřte dostupnost webu i nulový přírůstek BLE reconnectů způsobený výpadkem Wi-Fi. |
