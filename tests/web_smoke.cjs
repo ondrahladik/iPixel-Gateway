@@ -25,7 +25,7 @@ async function main() {
         let playlist = { repeat: true, running: false, entries: [] };
         let settings = { hostname: 'ipixel-gateway', ntp: 'pool.ntp.org', tz: 'UTC0', brightness: 35,
             active: 1, debug: false, repairPixels: false };
-        let notifications = {webhookEnabled: true, duration: 10, endMode: 'duration', passes: 1, color: 16777215, background: 0,
+        let notifications = {webhookEnabled: true, duration: 10, endMode: 'duration', passes: 1, singlePass: false, color: 16777215, background: 0,
             font: 'classic', speed: 16, align: 1, scroll: false, scale: 0, lowercase: true,
             autoScroll: true, nativeScroll: false, reverseScroll: false, pauseMs: 0, textEffect: 'none', effectColor: 43775};
         const frame = Buffer.alloc(4608);
@@ -141,7 +141,8 @@ async function main() {
                     const data = req.postDataJSON();
                     assert.equal(data.duration, 25);
                     assert.equal(data.endMode, 'passes');
-                    assert.equal(data.passes, 3);
+                    assert.equal(data.passes, 1);
+                    assert.equal(data.singlePass, true);
                     assert.equal(data.webhookEnabled, true);
                     assert.equal(data.scale, 2);
                     assert.equal(data.reverseScroll, true);
@@ -209,6 +210,13 @@ async function main() {
         assert.equal(await background.inputValue(), '#000000');
         await page.locator('#screen-form [name=nativeScroll]').selectOption('false');
         assert.equal(await background.inputValue(), '#123456');
+        await page.locator('#screen-form [name=nativeScroll]').selectOption('true');
+        await page.locator('#screen-form [name=singlePass]').selectOption('true');
+        assert(!(await page.locator('#screen-form [name=nativeScroll]').isDisabled()));
+        assert.equal(await page.locator('#screen-form [name=nativeScroll]').inputValue(), 'true');
+        assert(await background.isDisabled());
+        assert.equal(await background.inputValue(), '#000000');
+        await page.locator('#screen-form [name=singlePass]').selectOption('false');
         await page.locator('#screen-form [name=nativeScroll]').selectOption('true');
         await page.locator('#screen-form [name=textEffect]').selectOption('gradient');
         await page.locator('#screen-form [name=effectColor]').fill('#00aaff');
@@ -284,7 +292,9 @@ async function main() {
         await page.locator('#notification-config [name=effectColor]').fill('#00ff00');
         await page.locator('#notification-config [name=nativeScroll]').selectOption('true');
         assert(await page.locator('#notification-config [name=background]').isDisabled());
-        await page.locator('#notification-config [name=nativeScroll]').selectOption('false');
+        await page.locator('#notification-config [name=singlePass]').selectOption('true');
+        assert.equal(await page.locator('#notification-config [name=passes]').inputValue(), '1');
+        assert(await page.locator('#notification-config [name=passes]').isDisabled());
         await page.locator('#notification-config button').click();
         await page.getByText('Nastavení notifikací uloženo.').waitFor();
         await page.locator('#notification-message').fill('Zpráva');

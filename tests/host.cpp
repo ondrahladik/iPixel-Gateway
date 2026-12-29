@@ -116,6 +116,118 @@ static void playlistTest() {
     puts("Playlist, opakování, rollover millis a změny snímku: OK");
 }
 
+static void playlistRestoreTest() {
+    Config cfg;
+    cfg.screenCount = 3;
+    cfg.screens[1].id = 2;
+    cfg.screens[2].id = 3;
+    cfg.entryCount = 2;
+    cfg.entries[0] = {1, 1};
+    cfg.entries[1] = {2, 1};
+    cfg.repeat = false;
+    ScreenManager manager;
+    manager.activate(cfg, 3, 0);
+    assert(manager.startPlaylist(cfg, 10) && manager.active() == 1);
+    manager.tick(cfg, 1010, nullptr);
+    assert(manager.active() == 2);
+    manager.stopPlaylist(cfg, 1100);
+    assert(manager.active() == 3 && !manager.playlist.running());
+    assert(manager.startPlaylist(cfg, 2000));
+    manager.tick(cfg, 3000, nullptr);
+    manager.tick(cfg, 4000, nullptr);
+    assert(manager.active() == 3 && !manager.playlist.running());
+    assert(manager.startPlaylist(cfg, 5000));
+    manager.cancelPlaylist();
+    manager.activate(cfg, 2, 5100);
+    manager.stopPlaylist(cfg, 5200);
+    assert(manager.active() == 2);
+    cfg.playlistMode = PlaylistMode::Daily;
+    cfg.scheduleCount = 1;
+    cfg.schedule[0] = {1, 0, 10};
+    assert(manager.startPlaylist(cfg, 6000));
+    std::tm local{};
+    manager.tick(cfg, 6000, &local);
+    assert(manager.active() == 1);
+    manager.stopPlaylist(cfg, 6100);
+    assert(manager.active() == 2);
+    puts("Navrat na puvodni obrazovku po zastaveni sekvence: OK");
+}
+
+static void singlePassTest() {
+    ScreenConfig s;
+    s.clock = false;
+    s.singlePass = true;
+    s.speed = 100;
+    s.scale = 1;
+    s.background = 0x123456;
+    strcpy(s.text, "ABC");
+    for (bool reverse : {false, true}) {
+        s.reverseScroll = reverse;
+        TextScreen text;
+        const uint32_t start = UINT32_MAX - 1000;
+        text.begin(s, start);
+        Frame first, middle, end, background;
+        background.clear(s.background);
+        text.render(first);
+        assert(first == background && text.isScrolling());
+        text.update(start + 500, nullptr);
+        text.render(middle);
+        assert(middle == background);
+        for (int i = 0; i < 10; ++i) text.stepSinglePass();
+        text.render(middle);
+        assert(!(middle == background));
+        for (int i = 0; i < 500; ++i) text.stepSinglePass();
+        text.render(end);
+        Frame black;
+        black.clear(0);
+        assert(end == black && text.completedPasses() == 1 && !text.isScrolling());
+        text.stepSinglePass();
+        text.render(end);
+        assert(end == black);
+    }
+    Config cfg;
+    cfg.screens[0] = s;
+    cfg.screens[0].id = cfg.active;
+    ScreenManager manager;
+    manager.activate(cfg, cfg.active, 0);
+    manager.setTransport(0, false, false, true);
+    assert(manager.tick(cfg, 0, nullptr));
+    assert(!manager.tick(cfg, 100000, nullptr)); // No ACK, no progress.
+    uint32_t now = 100000;
+    const int travel = Frame::width + FontManager::measure(s.text, 1, false);
+    for (int i = 0; i < travel; ++i) {
+        manager.setTransport(0, true, false, false);
+        assert(!manager.tick(cfg, now, nullptr)); // ACK starts pacing.
+        now += 10;
+        assert(manager.tick(cfg, now, nullptr));
+        manager.setTransport(0, true, true, true);
+        assert(!manager.tick(cfg, now + 10000, nullptr)); // In-flight frame blocks progress.
+    }
+    Frame black;
+    black.clear(0);
+    assert(manager.frame() == black);
+    manager.setTransport(0, true, false, false);
+    assert(!manager.tick(cfg, now + 10, nullptr));
+    assert(!manager.tick(cfg, now + 10000, nullptr));
+    cfg.screens[0].nativeScroll = true;
+    cfg.screens[0].background = 0;
+    manager.activate(cfg, cfg.active, 0);
+    assert(manager.tick(cfg, 0, nullptr) && manager.nativeText() == &cfg.screens[0]);
+    assert(!manager.tick(cfg, 100000, nullptr));
+    manager.nativeRejected();
+    assert(!manager.nativeText());
+    manager.setTransport(0, true, false, false);
+    assert(manager.tick(cfg, 100001, nullptr));
+    s.speed = 0;
+    TextScreen stationary;
+    stationary.begin(s, 0);
+    Frame frame, background;
+    background.clear(s.background);
+    stationary.render(frame);
+    assert(!(frame == background) && !stationary.isScrolling());
+    puts("Jednorazovy posun obema smery, pozadi a nulova rychlost: OK");
+}
+
 static void dailyAndTransitionTest() {
     Config cfg;
     cfg.playlistMode = PlaylistMode::Daily;
@@ -320,6 +432,26 @@ static void nativeTextTest() {
     s.lowercase = true;
     assert(NativeText::encode(s, scratch, bytes, sizeof(bytes)) == mixedSize);
     assert(mixedCrc != IPixelProtocol::crc32(bytes + 15, mixedSize - 15));
+    static uint8_t padded[12 * 1024];
+    s.singlePass = s.nativeScroll = true;
+    const size_t paddedSize = NativeText::capacity(s);
+    assert(paddedSize > mixedSize && paddedSize <= sizeof(padded));
+    assert(NativeText::encode(s, scratch, padded, sizeof(padded)) == paddedSize);
+    const size_t count = padded[15] | size_t(padded[16]) << 8;
+    assert(count == 10 + 256);
+    for (size_t i = 29 + 10 * 20; i < paddedSize; i += 20)
+        for (size_t b = 4; b < 20; ++b) assert(padded[i + b] == 0);
+    s.reverseScroll = true;
+    assert(NativeText::encode(s, scratch, padded, sizeof(padded)) == paddedSize);
+    for (size_t b = 4; b < 20; ++b) assert(padded[29 + b] == 0);
+    const uint32_t paddedCrc = uint32_t(padded[9]) | uint32_t(padded[10]) << 8 |
+        uint32_t(padded[11]) << 16 | uint32_t(padded[12]) << 24;
+    assert(paddedCrc == IPixelProtocol::crc32(padded + 15, paddedSize - 15));
+    s.scale = 2;
+    memset(s.text, 'A', 240);
+    s.text[240] = 0;
+    assert(NativeText::capacity(s) <= sizeof(padded));
+    assert(NativeText::encode(s, scratch, padded, sizeof(padded)) == NativeText::capacity(s));
     puts("Nativní posun, UTF-8, bitmapy, barvy a CRC: OK");
 }
 
@@ -352,6 +484,15 @@ static void validationTest() {
     assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen) && screen.speed == 120);
     doc["speed"] = 0;
     assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen) && screen.speed == 0);
+    doc["singlePass"] = true;
+    doc["nativeScroll"] = true;
+    doc["background"] = 0x123456;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen) && screen.singlePass &&
+           screen.nativeScroll && screen.background == 0);
+    doc["singlePass"] = "true";
+    assert(!ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen));
+    doc.remove("singlePass");
+    doc["background"] = 0;
     doc["nativeScroll"] = true;
     doc["lowercase"] = true;
     assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), screen) && screen.nativeScroll);
@@ -418,6 +559,18 @@ static void notificationTest() {
     assert(NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
     assert(message.durationMs == 25000 && message.screen.color == 0xff0000 &&
            message.screen.scroll && message.screen.font == ScreenFont::Bold);
+    doc["singlePass"] = true;
+    doc["nativeScroll"] = true;
+    assert(NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    assert(message.screen.nativeGap && !message.screen.singlePass);
+    assert(NativeText::capacity(message.screen) > 500);
+    doc["nativeScroll"] = false;
+    assert(NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    assert(message.screen.singlePass && !message.screen.nativeGap);
+    doc["passes"] = 2;
+    assert(!NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
+    doc.remove("singlePass"); doc.remove("nativeScroll"); doc.remove("passes");
+    assert(NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
     doc["duration"] = 0;
     assert(!NotificationData::messageFrom(doc.as<JsonObjectConst>(), defaults, message));
     doc["duration"] = 1;
@@ -445,13 +598,13 @@ static void notificationTest() {
     assert(nativeScreen.nativeText() && nativeScreen.nativeText()->reverseScroll);
     Config cfg;
     cfg.notifications.duration = 25;
-    cfg.notifications.scale = 2; cfg.notifications.autoScroll = false;
+    cfg.notifications.scale = 2; cfg.notifications.autoScroll = false; cfg.notifications.singlePass = true;
     cfg.notifications.reverseScroll = true; cfg.notifications.pauseMs = 321;
     cfg.notifications.textEffect = TextEffect::Rainbow;
     ConfigManager::backupTo(doc.to<JsonObject>(), cfg);
     Config restored;
     assert(ConfigManager::backupFrom(doc.as<JsonObjectConst>(), restored));
-    assert(restored.notifications.duration == 25 && restored.notifications.scale == 2 &&
+    assert(restored.notifications.singlePass && restored.notifications.duration == 25 && restored.notifications.scale == 2 &&
            !restored.notifications.autoScroll && restored.notifications.reverseScroll &&
            restored.notifications.pauseMs == 321 && restored.notifications.textEffect == TextEffect::Rainbow);
     ConfigManager::backupTo(doc.to<JsonObject>(), restored);
@@ -749,6 +902,8 @@ int main() {
     graphicsTest();
     clockTest();
     playlistTest();
+    playlistRestoreTest();
+    singlePassTest();
     dailyAndTransitionTest();
     scrollTest();
     combinedTest();
