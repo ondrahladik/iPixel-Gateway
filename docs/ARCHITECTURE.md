@@ -22,7 +22,7 @@ BLE má jeden požadovaný snímek a jeden snímek v přenosu. Pracovní snímek
 
 Při přepnutí z nativního textu nebo na něj se přechodová animace přeskočí. `CompositeScreen` skládá čas, tři hodnoty wxmet.cz a text do jediného RGB snímku bez dalšího framebufferu. Horní údaje kreslí malým bitmapovým písmem. Pokud BLE právě přenáší snímek, nový se nevyrábí. Doba posledního přenosu určuje interval vykreslování. Posun textu postupuje po krocích až po potvrzení předchozího snímku. Na fyzickém displeji je potřeba ověřit dosažitelnou rychlost; protokol neposkytuje doložené vrstvy pro samostatnou animaci spodního řádku.
 
-NVS obsahuje verzi konfigurace a JSON uložený jako jeden binární záznam. Wi-Fi konfigurace a přístupový token mají vlastní záznamy. Aktualizaci konfigurace zapisuje `ConfigManager` pouze při změně serializovaného stavu. Přechody mezi položkami playlistu a snímky hodin jsou provozní stav v RAM. Web je v aplikační flash a aktualizuje se společně s firmwarem.
+NVS obsahuje verzi konfigurace a JSON uložený jako jeden binární záznam. Wi-Fi konfigurace, přístupový token a příznak běhu sekvence mají vlastní záznamy. Příznak se zapisuje při spuštění a zastavení, nikoli při přepínání položek. Aktualizaci konfigurace zapisuje `ConfigManager` pouze při změně serializovaného stavu. Přechody mezi položkami playlistu a snímky hodin jsou provozní stav v RAM. Web je v aplikační flash a aktualizuje se společně s firmwarem.
 
 Notifikace používají dočasnou textovou obrazovku v RAM. Fronta uchovává pouze poslední zprávu. Po uplynutí doby se obnoví původní obrazovka a pozastavená sekvence. Webhook používá existující autentizaci HTTP.
 

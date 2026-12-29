@@ -72,7 +72,7 @@ Textová obrazovka podporuje volitelné pole `nativeScroll` typu boolean. Hodnot
 | `DELETE /api/screens/{id}` | odstraní obrazovku a její položky playlistu, vyžaduje alespoň jednu zbývající obrazovku |
 | `POST /api/screens/{id}/activate` | zastaví sekvenci, přepne a uloží výchozí obrazovku |
 | `GET /api/playlist` | nastavení obou seznamů, `running` a při známé aktivní položce `index` od nuly |
-| `PUT /api/playlist` | uloží konfiguraci obou režimů a zastaví běžící sekvenci |
+| `PUT /api/playlist` | uloží konfiguraci obou režimů a běžící sekvenci znovu spustí, pokud má platný seznam |
 | `POST /api/playlist/start` | spustí zvolený režim. Interval začíná první položkou a denní režim vybere obrazovku pro místní čas |
 | `POST /api/playlist/stop` | zastaví sekvenci a obnoví obrazovku aktivní před jejím spuštěním |
 
@@ -108,7 +108,7 @@ Příklad konfigurace s denním rozvrhem. Oba seznamy mohou mít každý až 16 
 }
 ```
 
-Hodnoty `transition` jsou `none`, `fade`, `slide` a `wipe`. `transitionMs` má rozsah 200–2000 ms. Doba položky zahrnuje přechod. Pole `repeat` se používá v intervalovém a kombinovaném režimu. Denní rozvrh se opakuje každý den. `scheduleAutostart` spouští denní nebo kombinovaný režim po restartu. Starší požadavky s pouhými `entries` a `repeat` zůstávají platné.
+Hodnoty `transition` jsou `none`, `fade`, `slide` a `wipe`. `transitionMs` má rozsah 200–2000 ms. Doba položky zahrnuje přechod. Pole `repeat` se používá v intervalovém a kombinovaném režimu. Denní rozvrh se opakuje každý den. Stav spuštění se ukládá samostatně do NVS při změně běhu a po restartu se obnoví pro všechny režimy. Interval začíná první položkou, denní rozvrh čeká na platný místní čas. Zastavení nebo ruční výběr stav vypne. `scheduleAutostart` slouží pouze k převzetí staršího nastavení, pokud dosud není uložen stav běhu. Stav běhu není součástí exportu konfigurace. Starší požadavky s pouhými `entries` a `repeat` zůstávají platné.
 
 V režimu `combined` obsahuje každá položka `schedule` také `seconds` v rozsahu 1–86400. Událost pozastaví intervalovou sekvenci a po skončení se obnoví zbývající doba. Při překryvu vyhrává nejpozději začínající platná událost. Bez synchronizovaného času běží intervalová sekvence. Po skončení neopakované sekvence zůstává poslední položka. API při události vrací `scheduleIndex`.
 
