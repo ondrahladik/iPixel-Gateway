@@ -70,7 +70,7 @@ Textová obrazovka podporuje volitelné pole `nativeScroll` typu boolean. Hodnot
 | Metoda a cesta | Tělo a výsledek |
 | --- | --- |
 | `GET /api/screens` | `screens` a aktuální `active` |
-| `POST /api/screens` | vytvoří obrazovku, odpověď 201 s ID |
+| `POST /api/screens` | vytvoří obrazovku, odpověď 201 s ID, nejvýše 12 obrazovek |
 | `PUT /api/screens/{id}` | nahradí konfiguraci existující obrazovky |
 | `DELETE /api/screens/{id}` | odstraní obrazovku a její položky playlistu, vyžaduje alespoň jednu zbývající obrazovku |
 | `POST /api/screens/{id}/activate` | zastaví sekvenci, přepne a uloží výchozí obrazovku |
