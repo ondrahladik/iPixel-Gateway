@@ -115,6 +115,12 @@ Hodnoty `transition` jsou `none`, `fade`, `slide` a `wipe`. `transitionMs` má r
 
 V režimech `daily` a `combined` obsahuje položka `schedule` začátek `minute` a konec `endMinute` (0–1439 minut od půlnoci). Časy mají vždy minutovou přesnost. Starší `endSecond` se při načtení zaokrouhlí nahoru na minutu. Konec před začátkem znamená přechod přes půlnoc, shodné časy znamenají celý den. Starší pole `seconds` (1–86400) se nadále přijímá a délka se zaokrouhlí nahoru na celou minutu. V režimu `daily` se mimo události zobrazí obrazovka aktivní před spuštěním rozvrhu. V režimu `combined` událost pozastaví intervalovou sekvenci a po skončení se obnoví zbývající doba. Mimo události se zobrazuje položka intervalové sekvence; časový seznam může být prázdný. Starší denní rozvrh bez konců se převede na intervaly do dalšího začátku. Při překryvu vyhrává nejpozději začínající platná událost. Bez synchronizovaného času běží intervalová sekvence. Po skončení neopakované sekvence zůstává poslední položka. API při události vrací `scheduleIndex`.
 
+## Časovač a stopky
+
+Obrazovka typu timer používá timerFixed (boolean), timerMinute (0–1439 minut od půlnoci), timerSecond (0–59), timerDate (volitelné místní datum YYYY-MM-DD, 1970–2099, prázdné znamená denně) a timerSeconds (délka 1–359999 sekund). Starší timerMinutes (1–5999) se přijímá při chybějícím timerSeconds. Odpočet k datu se po cíli zastaví na nule a nad rozsahem zobrazuje 99:59:59. Typ stopwatch další nastavení nepotřebuje. Oba typy podporují font (bitmap nebo segment), color, background, colonColor a blink jako hodiny.
+
+GET /api/timers/{id} vrací running, elapsedMs, remainingMs a fixed. POST /api/timers/{id} přijímá {"action":"start"}, pause nebo reset. Pevný čas dne se řídí místním časem a ruční ovládání vrací 409. Stav měření se po restartu neobnovuje.
+
 ## Notifikace
 
 | Metoda a cesta | Tělo a výsledek |
