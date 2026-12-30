@@ -15,6 +15,7 @@ public:
     bool isScrolling() const { return scrolling; }
     uint32_t effectiveSpeed() const;
     uint8_t level() const;
+    void shiftTime(uint32_t duration) { last += duration; pauseStarted += duration; }
 private:
     const ScreenConfig* config = nullptr;
     WeatherReading reading{};

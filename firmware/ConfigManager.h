@@ -67,6 +67,8 @@ struct Config {
     char address[18] = "", displayName[49] = "";
     uint8_t addressType = 0, brightness = 35, screenCount = 1, entryCount = 0;
     bool enabled = true, power = true, repeat = true, debug = false, repairPixels = false;
+    bool displaySchedule = false;
+    uint16_t displayOffFrom = 1320, displayOffTo = 420;
     uint32_t active = 1, nextId = 2;
     NotificationSettings notifications;
     ScreenConfig screens[MaxScreens]{};

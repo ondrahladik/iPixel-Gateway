@@ -11,6 +11,7 @@ public:
     bool isScrolling() const;
     void stepSinglePass();
     void restartSinglePass();
+    void shiftTime(uint32_t duration) { last += duration; }
     uint8_t scrollSpeed() const;
     uint32_t completedPasses() const { return passesCompleted; }
 private:

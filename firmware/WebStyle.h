@@ -26,6 +26,7 @@ canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
 dt{font-size:.79rem;color:var(--muted)}dd{margin:2px 0;font-weight:650;font-variant-numeric:tabular-nums}
 .split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;align-items:start}
 .form,.stack,.login form,.rows{display:grid;gap:13px}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.wide{grid-column:1/-1}
+#display-schedule-form .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .login{max-width:520px;margin:6vh auto 0}.login p{margin-bottom:20px}
 label{display:grid;gap:4px;color:var(--muted);font-size:.87rem}
 button,input,select{font:inherit;color:var(--text);background:#202b2e;border:1px solid #46585a;border-radius:7px;min-height:40px;padding:7px 11px}
@@ -33,6 +34,7 @@ input,select{width:100%;min-width:0}select{max-width:100%}.heading select,.actio
 input[type=color]{padding:4px;width:100%;height:43px}input[type=checkbox]{width:auto;min-height:0;accent-color:var(--mint)}
 button{cursor:pointer;font-size:.9rem;font-weight:650}button:hover{border-color:var(--mint)}button:disabled{opacity:.5;cursor:default}
 button,select{height:40px} .playlist-row .actions{align-items:flex-end} .playlist-row input[type=time]{height:40px;min-height:40px}
+#brightness-form{align-items:flex-end} #brightness-form label{width:80px} #brightness-form input{height:40px}
 .primary{color:var(--ink);background:var(--mint);border-color:var(--mint)}.quiet{background:transparent}.danger{color:var(--red)}
 .icon-button{display:inline-grid;place-items:center;width:40px;height:40px;padding:8px;flex:none}
 .icon-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}

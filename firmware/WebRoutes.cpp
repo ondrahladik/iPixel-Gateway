@@ -245,6 +245,17 @@ void WebServerManager::route(httpd_method_t method, const String& uri, JsonObjec
             staging.brightness = data["value"];
             commit(reply);
         }
+    } else if (uri == "/api/display/schedule") {
+        if (!data["enabled"].is<bool>() || !data["from"].is<unsigned>() || !data["to"].is<unsigned>() ||
+            data["from"].as<unsigned>() > 1439 || data["to"].as<unsigned>() > 1439 ||
+            (data["enabled"].as<bool>() && data["from"] == data["to"])) {
+            reply.error(422, "schedule", "Zadejte dva různé časy v rozsahu 00:00–23:59.");
+        } else {
+            staging.displaySchedule = data["enabled"];
+            staging.displayOffFrom = data["from"];
+            staging.displayOffTo = data["to"];
+            commit(reply);
+        }
     } else if (uri == "/api/display/power") {
         if (!data["on"].is<bool>()) reply.error(422, "power", "Očekáváno on typu boolean.");
         else {

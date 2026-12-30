@@ -106,12 +106,13 @@ void WebServerManager::tick(uint32_t now) {
     system.tick(now);
     std::tm local{};
     const bool valid = time.local(local);
+    screens.setScheduledOff(ScreenManager::scheduledOff(cfg, valid ? &local : nullptr), now);
     const int activeIndex = cfg.index(screens.active());
     const char* station = activeIndex >= 0 && (cfg.screens[activeIndex].weather || cfg.screens[activeIndex].composite) && !pattern
         ? cfg.screens[activeIndex].station : nullptr;
     weather.poll(station, online, now);
     NotificationMessage incoming;
-    if (!pattern && notifications.take(incoming)) screens.notify(incoming, now);
+    if (!pattern && !screens.isScheduledOff() && notifications.take(incoming)) screens.notify(incoming, now);
     const auto wx = weather.status(now);
     screens.setWeather(wx.reading, wx.station);
     const auto beforeTransfer = ble.status();
@@ -124,8 +125,8 @@ void WebServerManager::tick(uint32_t now) {
         ble.publish(screens.frame(), screens.scrolling() || screens.animating());
     if (!config.playlistStateMatches(screens.playlist.running()) &&
         (!playlistSaveRetry || now - playlistSaveAttempt >= 30000)) syncPlaylistState(now);
-    ble.setAutoOff(!pattern && screens.fallbackOff());
-    ble.setNative(pattern ? nullptr : screens.nativeText());
+    ble.setAutoOff(screens.isScheduledOff() || (!pattern && screens.fallbackOff()));
+    ble.setNative(pattern || screens.isScheduledOff() ? nullptr : screens.nativeText());
     const auto bleState = ble.status();
     if (bleState.nativeRejected) screens.nativeRejected();
     screens.nativeConfirmed(bleState.native, bleState.ready && !bleState.inFlight, now);
@@ -367,6 +368,10 @@ void WebServerManager::display(Reply& reply) {
     root["addressType"] = cfg.addressType;
     root["brightness"] = cfg.brightness;
     root["power"] = cfg.power;
+    root["scheduledOff"] = screens.isScheduledOff();
+    root["displaySchedule"] = cfg.displaySchedule;
+    root["displayOffFrom"] = cfg.displayOffFrom;
+    root["displayOffTo"] = cfg.displayOffTo;
     root["enabled"] = cfg.enabled;
     root["mtu"] = info.mtu;
     root["model"] = info.model;

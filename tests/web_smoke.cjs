@@ -22,6 +22,7 @@ async function main() {
         const requests = [];
         const savedScreens = [{id: 1, name: 'Hodiny', type: 'clock', color: 0xff9f43, background: 0,
             scale: 0, speed: 16, align: 1, blink: false, scroll: false, autoScroll: true, text: ''}];
+        let displaySchedule = {displaySchedule: false, displayOffFrom: 1320, displayOffTo: 420, scheduledOff: false};
         let playlist = { repeat: true, running: false, entries: [] };
         let settings = { hostname: 'ipixel-gateway', ntp: 'pool.ntp.org', tz: 'UTC0', brightness: 35,
             active: 1, debug: false, repairPixels: false };
@@ -64,11 +65,18 @@ async function main() {
             });
             if (endpoint === '/api/weather') return json({source: 'esp32', httpCode: 200, networkError: 0});
             if (endpoint === '/api/display') return json({
-                connected: true, ready: true, state: 'ready', width: 96, height: 16, scanning: false,
+                ...displaySchedule, connected: true, ready: true, state: 'ready', width: 96, height: 16, scanning: false,
                 confirmed: true, name: 'LED_BLE_1234', brightness: 35, power: true, desiredId: 2, confirmedId: 1,
                 address: 'AA:BB:CC:DD:EE:FF', addressType: 0, pendingFrames: 1, firmware: '11.03', sent: 9, failed: 0,
                 reconnects: 0, transferMs: 300, mtu: 247
             });
+            if (endpoint === '/api/display/schedule' && method === 'POST') {
+                const data = req.postDataJSON();
+                assert.deepEqual(data, {enabled: true, from: 1380, to: 420});
+                displaySchedule = {displaySchedule: data.enabled, displayOffFrom: data.from, displayOffTo: data.to, scheduledOff: false};
+                return json({ok: true}, 202);
+            }
+            if (endpoint === '/api/ble/devices') return json({scanning: false, devices: []});
             if (endpoint.startsWith('/api/display/framebuffer'))
                 return json({ id: endpoint.endsWith('confirmed') ? 1 : 2, data: frame.toString('base64') });
             if (endpoint === '/api/screens') {
@@ -184,6 +192,17 @@ async function main() {
         await page.getByText('Potvrzený snímek #1').waitFor();
         assert.equal(await page.locator('canvas').evaluate(canvas => canvas.getContext('2d').getImageData(0,0,1,1).data[0]), 255);
 
+        await page.getByRole('button', {name: 'Displej', exact: true}).click();
+        const schedule = page.locator('#display-schedule-form');
+        await schedule.waitFor({state: 'visible'});
+        const boxes = await schedule.locator('.form-grid > label').evaluateAll(labels => labels.map(label => { const r = label.getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width}; }));
+        assert(boxes[0].y < boxes[1].y && boxes[1].y === boxes[2].y && Math.abs(boxes[1].width - boxes[2].width) < 1, JSON.stringify(boxes));
+        await schedule.locator('[name=enabled]').selectOption('true');
+        await schedule.locator('[name=from]').fill('23:00');
+        await schedule.locator('[name=to]').fill('07:00');
+        await schedule.getByRole('button', {name: 'Uložit plán'}).click();
+        await page.getByText('Plán vypnutí uložen.').waitFor();
+        assert.equal(displaySchedule.displayOffFrom, 1380);
         await page.getByRole('button', {name: 'Obrazovky', exact: true}).click();
         const editIcon = page.getByRole('button', {name: 'Upravit', exact: true}).first();
         await editIcon.waitFor();

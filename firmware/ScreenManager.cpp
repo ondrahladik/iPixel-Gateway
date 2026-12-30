@@ -19,6 +19,7 @@ void ScreenManager::activate(const Config& cfg, uint32_t requested, uint32_t now
     fallbackOffMode = false;
     notificationActive = false;
     syncPause(now);
+    screenStarted = now;
     selected = &item;
     id = item.id;
     screen = item.composite ? static_cast<Screen*>(&composite) :
@@ -35,6 +36,7 @@ bool ScreenManager::startPlaylist(const Config& cfg, uint32_t now) {
     const bool started = daily ? playlist.startDaily(cfg.scheduleCount) : playlist.start(cfg.entryCount, now);
     if (!started) return false;
     beforePlaylist = id;
+    if (paused) pauseStarted = now;
     if (!daily) activate(cfg, cfg.entries[0].id, now, cfg.transition);
     return true;
 }
@@ -46,6 +48,35 @@ void ScreenManager::stopPlaylist(const Config& cfg, uint32_t now) {
     beforePlaylist = 0;
     if (cfg.index(previous) >= 0) activate(cfg, previous, now, cfg.transition);
     else if (cfg.index(cfg.active) >= 0) activate(cfg, cfg.active, now, cfg.transition);
+}
+
+bool ScreenManager::scheduledOff(const Config& cfg, const std::tm* time) {
+    if (!cfg.displaySchedule || !time || cfg.displayOffFrom == cfg.displayOffTo) return false;
+    const unsigned minute = time->tm_hour * 60 + time->tm_min;
+    return cfg.displayOffFrom < cfg.displayOffTo ?
+        minute >= cfg.displayOffFrom && minute < cfg.displayOffTo :
+        minute >= cfg.displayOffFrom || minute < cfg.displayOffTo;
+}
+
+void ScreenManager::setScheduledOff(bool off, uint32_t now) {
+    if (off == scheduledOffMode) return;
+    scheduledOffMode = off;
+    syncPause(now);
+    if (off) {
+        scheduledOffStart = now;
+        return;
+    }
+    const uint32_t elapsed = now - scheduledOffStart;
+    if (notificationActive) {
+        const uint32_t noticePause = std::min(elapsed, now - noticeStarted);
+        noticeStarted += noticePause;
+        noticeText.shiftTime(noticePause);
+    }
+    const uint32_t screenPause = std::min(elapsed, now - screenStarted);
+    text.shiftTime(screenPause);
+    composite.shiftTime(screenPause);
+    if (animating()) transitionStart += std::min(elapsed, now - transitionStart);
+    due = true;
 }
 
 void ScreenManager::weatherFallback(const ScreenConfig* clock, bool off, uint32_t now) {
@@ -60,7 +91,7 @@ void ScreenManager::weatherFallback(const ScreenConfig* clock, bool off, uint32_
 }
 
 void ScreenManager::syncPause(uint32_t now) {
-    const bool hold = notificationActive || fallbackClock || fallbackOffMode;
+    const bool hold = notificationActive || fallbackClock || fallbackOffMode || scheduledOffMode;
     if (!paused && hold) pauseStarted = now;
     if (paused && !hold && playlist.running()) playlist.shiftTime(now - pauseStarted);
     paused = hold;
@@ -198,6 +229,7 @@ bool ScreenManager::stepSinglePass(TextScreen& target, uint32_t now) {
 }
 
 bool ScreenManager::tick(const Config& cfg, uint32_t now, const std::tm* time) {
+    if (scheduledOffMode) return false;
     const bool waitNative = notificationActive && notice.endOnPasses && nativeText() && !nativePassReady;
     if (notificationActive && notice.endOnPasses && !waitNative) noticeText.update(now, time);
     const bool countPasses = notificationActive && notice.endOnPasses &&

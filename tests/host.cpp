@@ -456,6 +456,53 @@ static void combinedDisplayTest() {
     puts("Kombinovaný režim obnovuje intervalovou sekvenci a funguje bez časových událostí: OK");
 }
 
+static void displayScheduleTest() {
+    Config cfg;
+    cfg.displaySchedule = true;
+    cfg.displayOffFrom = 22 * 60;
+    cfg.displayOffTo = 7 * 60;
+    std::tm time{};
+    assert(!ScreenManager::scheduledOff(cfg, nullptr));
+    time.tm_hour = 21; time.tm_min = 59;
+    assert(!ScreenManager::scheduledOff(cfg, &time));
+    time.tm_hour = 22; time.tm_min = 0;
+    assert(ScreenManager::scheduledOff(cfg, &time));
+    time.tm_hour = 6; time.tm_min = 59;
+    assert(ScreenManager::scheduledOff(cfg, &time));
+    time.tm_hour = 7; time.tm_min = 0;
+    assert(!ScreenManager::scheduledOff(cfg, &time));
+    cfg.displayOffFrom = 60; cfg.displayOffTo = 120;
+    time.tm_hour = 1;
+    assert(ScreenManager::scheduledOff(cfg, &time));
+    time.tm_hour = 2;
+    assert(!ScreenManager::scheduledOff(cfg, &time));
+    JsonDocument doc;
+    ConfigManager::settingsTo(doc.to<JsonObject>(), cfg);
+    Config restored;
+    assert(ConfigManager::settingsFrom(doc.as<JsonObjectConst>(), restored));
+    assert(restored.displaySchedule && restored.displayOffFrom == 60 && restored.displayOffTo == 120);
+    doc["displayOffTo"] = 60;
+    assert(!ConfigManager::settingsFrom(doc.as<JsonObjectConst>(), restored));
+    doc["displayOffTo"] = 1440;
+    assert(!ConfigManager::settingsFrom(doc.as<JsonObjectConst>(), restored));
+    cfg.playlistMode = PlaylistMode::Interval;
+    cfg.screenCount = 2; cfg.screens[1].id = 2;
+    cfg.entryCount = 2; cfg.entries[0] = {1, 10}; cfg.entries[1] = {2, 10};
+    ScreenManager manager;
+    manager.activate(cfg, 1, 0);
+    assert(manager.startPlaylist(cfg, 0));
+    manager.tick(cfg, 4000, nullptr);
+    manager.setScheduledOff(true, 4000);
+    manager.tick(cfg, 64000, nullptr);
+    assert(manager.active() == 1);
+    manager.setScheduledOff(false, 64000);
+    manager.tick(cfg, 69999, nullptr);
+    assert(manager.active() == 1);
+    manager.tick(cfg, 70000, nullptr);
+    assert(manager.active() == 2);
+    puts("Plán vypnutí, půlnoc, validace a pozastavení sekvence: OK");
+}
+
 static void lowercaseTest() {
     Frame mixed, upper, accented, accentUpper;
     FontManager::draw(mixed, "RadioCaffe", 0, 3, 1, 0xffffff, false, true);
@@ -996,6 +1043,7 @@ int main() {
     scrollTest();
     combinedTest();
     combinedDisplayTest();
+    displayScheduleTest();
     effectsTest();
     backupTest();
     lowercaseTest();

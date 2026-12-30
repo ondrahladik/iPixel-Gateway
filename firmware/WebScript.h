@@ -134,6 +134,15 @@ function showStatus() {
     ['Vybraný displej', d.name || '—'], ['MAC', d.address || '—'],
     ['Rozlišení', d.width ? d.width + ' × ' + d.height : '—'], ['Signál', rssi(d.rssi)]]);
   $('power').textContent = d.power ? 'Vypnout' : 'Zapnout';
+  const schedule = $('display-schedule-form');
+  if (!schedule.dataset.changed) {
+    schedule.elements.enabled.value = String(!!d.displaySchedule);
+    const format = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    schedule.elements.from.value = format(d.displayOffFrom ?? 1320);
+    schedule.elements.to.value = format(d.displayOffTo ?? 420);
+  }
+  $('display-schedule-status').textContent = d.scheduledOff ? 'Displej je vypnutý podle plánu.' :
+    d.displaySchedule ? 'Časový plán je aktivní.' : 'Časový plán je vypnutý.';
   $('connect-saved').disabled = !d.address;
   const brightness = $('brightness');
   if (document.activeElement !== brightness && !brightness.dataset.changed) brightness.value = d.brightness ?? 0;
@@ -663,6 +672,26 @@ $('power').onclick = event => perform(async () => {
   await api('/api/display/power', 'POST', { on: !model.display.power });
   await poll();
 }, event.currentTarget);
+const displayScheduleForm = $('display-schedule-form');
+displayScheduleForm.oninput = () => { displayScheduleForm.dataset.changed = 'true'; };
+displayScheduleForm.onchange = displayScheduleForm.oninput;
+displayScheduleForm.onsubmit = event => {
+  event.preventDefault();
+  perform(async () => {
+    const f = displayScheduleForm.elements;
+    const minute = value => {
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new Error('Zadejte čas ve formátu HH:mm.');
+      const [h, m] = value.split(':').map(Number);
+      return h * 60 + m;
+    };
+    const from = minute(f.from.value), to = minute(f.to.value), enabled = yes(f.enabled);
+    if (enabled && from === to) throw new Error('Čas vypnutí a zapnutí musí být odlišný.');
+    await api('/api/display/schedule', 'POST', {enabled, from, to});
+    delete displayScheduleForm.dataset.changed;
+    notice('Plán vypnutí uložen.');
+    await poll();
+  }, event.submitter);
+};
 $('brightness').oninput = () => { $('brightness').dataset.changed = 'true'; };
 $('brightness-form').onsubmit = event => {
   event.preventDefault();

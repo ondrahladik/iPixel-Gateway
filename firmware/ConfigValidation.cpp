@@ -338,6 +338,16 @@ bool ConfigManager::settingsFrom(JsonObjectConst o, Config& cfg) {
         !bounded(o["brightness"], 0, 100) || !bounded(o["active"], 1, UINT32_MAX - 1) ||
         cfg.index(o["active"].as<uint32_t>()) < 0 ||
         !getBool(o, "debug", cfg.debug) || !getBool(o, "repairPixels", cfg.repairPixels)) return false;
+    if (!o["displaySchedule"].isNull() && !getBool(o, "displaySchedule", cfg.displaySchedule)) return false;
+    if (!o["displayOffFrom"].isNull()) {
+        if (!bounded(o["displayOffFrom"], 0, 1439)) return false;
+        cfg.displayOffFrom = o["displayOffFrom"];
+    }
+    if (!o["displayOffTo"].isNull()) {
+        if (!bounded(o["displayOffTo"], 0, 1439)) return false;
+        cfg.displayOffTo = o["displayOffTo"];
+    }
+    if (cfg.displaySchedule && cfg.displayOffFrom == cfg.displayOffTo) return false;
     cfg.brightness = o["brightness"];
     cfg.active = o["active"];
     return true;
@@ -348,6 +358,9 @@ void ConfigManager::settingsTo(JsonObject o, const Config& cfg) {
     o["ntp"] = cfg.ntp;
     o["tz"] = cfg.tz;
     o["brightness"] = cfg.brightness;
+    o["displaySchedule"] = cfg.displaySchedule;
+    o["displayOffFrom"] = cfg.displayOffFrom;
+    o["displayOffTo"] = cfg.displayOffTo;
     o["active"] = cfg.active;
     o["debug"] = cfg.debug;
     o["repairPixels"] = cfg.repairPixels;

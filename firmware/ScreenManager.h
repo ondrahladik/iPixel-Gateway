@@ -14,6 +14,9 @@ public:
     void stopPlaylist(const Config& cfg, uint32_t now);
     void cancelPlaylist() { playlist.stop(); beforePlaylist = 0; }
     void weatherFallback(const ScreenConfig* clock, bool off, uint32_t now);
+    static bool scheduledOff(const Config& cfg, const std::tm* time);
+    void setScheduledOff(bool off, uint32_t now);
+    bool isScheduledOff() const { return scheduledOffMode; }
     void notify(const NotificationMessage& message, uint32_t now);
     void nativeConfirmed(bool confirmed, bool ready, uint32_t now);
     void nativeRejected();
@@ -52,7 +55,8 @@ private:
     uint32_t noticeStarted = 0, pauseStarted = 0;
     bool notificationActive = false, paused = false, noticePriorBlank = false, nativePassReady = false;
     void syncPause(uint32_t now);
-    bool fallbackOffMode = false;
+    bool fallbackOffMode = false, scheduledOffMode = false;
+    uint32_t scheduledOffStart = 0, screenStarted = 0;
     ClockScreen clock;
     TextScreen text;
     WeatherScreen weather;

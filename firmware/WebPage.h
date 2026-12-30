@@ -124,6 +124,16 @@ inline constexpr char WebPage[] = R"WEB(<!doctype html>
     <section class="card form">
       <h2>Ovládání displeje</h2><dl id="display-fields" class="details"></dl>
       <form id="brightness-form" class="actions"><label>Jas (%)<input id="brightness" type="number" min="0" max="100" required></label><button>Uložit jas</button></form>
+      <form id="display-schedule-form" class="form">
+        <h3>Plán vypnutí displeje</h3>
+        <div class="form-grid">
+          <label class="wide">Automatické vypnutí<select name="enabled"><option value="false">Ne</option><option value="true">Ano</option></select></label>
+          <label>Vypnout od<input name="from" type="time" step="60" required></label>
+          <label>Zapnout v<input name="to" type="time" step="60" required></label>
+        </div>
+        <p id="display-schedule-status" class="muted"></p>
+        <button>Uložit plán</button>
+      </form>
       <div class="actions"><button id="power">Zapnout</button><button id="connect-saved">Připojit vybraný</button><button data-action="/api/ble/disconnect">Odpojit</button></div>
       <div class="actions"><button data-action="/api/display/clear">Vymazat obraz</button><button data-action="/api/display/resume">Obnovit obrazovku</button><button data-action="/api/display/reinitialize">Inicializovat BLE</button></div>
     </section>
