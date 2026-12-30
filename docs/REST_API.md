@@ -94,14 +94,14 @@ Text podporuje `textEffect` s hodnotami `none`, `gradient`, `rainbow`. U přecho
 
 Autentizované `GET /api/system/backup` vrací konfiguraci se schématem 1. `PUT /api/system/backup` ověří a uloží celý objekt zálohy. Záloha obsahuje výběr BLE displeje a nastavení notifikací, ale neobsahuje přístupový klíč, údaje Wi-Fi ani hesla. Úspěšná obnova zastaví běžící sekvenci a aktivuje výchozí obrazovku.
 
-Příklad konfigurace s denním rozvrhem. Oba seznamy mohou mít každý až 16 položek. `id` musí existovat a lze jej použít opakovaně. V režimu `interval` je `seconds` doba 1–3600 s. V režimu `daily` je `minute` počet minut od půlnoci v rozsahu 0–1439. Časy rozvrhu musí být jedinečné, brána je na vstupu seřadí. Před prvním časem dne platí poslední čas předchozího dne. Dokud čas není synchronizovaný, API vrátí `running:true` a vynechá `index`.
+Příklad konfigurace s denním rozvrhem. Oba seznamy mohou mít každý až 16 položek. `id` musí existovat a lze jej použít opakovaně. V režimu `interval` je `seconds` doba 1–3600 s. V režimu `daily` je `minute` počet minut od půlnoci v rozsahu 0–1439. Časy rozvrhu musí být jedinečné, brána je na vstupu seřadí. Mimo časové události se zobrazí obrazovka aktivní před spuštěním rozvrhu. Dokud čas není synchronizovaný, API vrátí `running:true` a vynechá `index`.
 
 ```json
 {
   "mode": "daily",
   "repeat": true,
   "entries": [{"id":1,"seconds":20},{"id":2,"seconds":10}],
-  "schedule": [{"id":1,"minute":420},{"id":2,"minute":990}],
+  "schedule": [{"id":1,"minute":420,"endMinute":480},{"id":2,"minute":990,"endMinute":1080}],
   "scheduleAutostart": true,
   "transition": "fade",
   "transitionMs": 600
@@ -110,7 +110,7 @@ Příklad konfigurace s denním rozvrhem. Oba seznamy mohou mít každý až 16 
 
 Hodnoty `transition` jsou `none`, `fade`, `slide` a `wipe`. `transitionMs` má rozsah 200–2000 ms. Doba položky zahrnuje přechod. Pole `repeat` se používá v intervalovém a kombinovaném režimu. Denní rozvrh se opakuje každý den. Stav spuštění se ukládá samostatně do NVS při změně běhu a po restartu se obnoví pro všechny režimy. Interval začíná první položkou, denní rozvrh čeká na platný místní čas. Zastavení nebo ruční výběr stav vypne. `scheduleAutostart` slouží pouze k převzetí staršího nastavení, pokud dosud není uložen stav běhu. Stav běhu není součástí exportu konfigurace. Starší požadavky s pouhými `entries` a `repeat` zůstávají platné.
 
-V režimu `combined` obsahuje každá položka `schedule` také `seconds` v rozsahu 1–86400. Událost pozastaví intervalovou sekvenci a po skončení se obnoví zbývající doba. Při překryvu vyhrává nejpozději začínající platná událost. Bez synchronizovaného času běží intervalová sekvence. Po skončení neopakované sekvence zůstává poslední položka. API při události vrací `scheduleIndex`.
+V režimech `daily` a `combined` obsahuje položka `schedule` začátek `minute` a konec `endMinute` (0–1439 minut od půlnoci). Časy mají vždy minutovou přesnost. Starší `endSecond` se při načtení zaokrouhlí nahoru na minutu. Konec před začátkem znamená přechod přes půlnoc, shodné časy znamenají celý den. Starší pole `seconds` (1–86400) se nadále přijímá a délka se zaokrouhlí nahoru na celou minutu. V režimu `daily` se mimo události zobrazí obrazovka aktivní před spuštěním rozvrhu. V režimu `combined` událost pozastaví intervalovou sekvenci a po skončení se obnoví zbývající doba. Mimo události se zobrazuje položka intervalové sekvence; časový seznam může být prázdný. Starší denní rozvrh bez konců se převede na intervaly do dalšího začátku. Při překryvu vyhrává nejpozději začínající platná událost. Bez synchronizovaného času běží intervalová sekvence. Po skončení neopakované sekvence zůstává poslední položka. API při události vrací `scheduleIndex`.
 
 ## Notifikace
 
