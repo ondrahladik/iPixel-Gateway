@@ -1,6 +1,7 @@
 #pragma once
 #include "ConfigManager.h"
 #include "ClockScreen.h"
+#include "TimeScreen.h"
 #include "TextScreen.h"
 #include "WeatherScreen.h"
 #include "CompositeScreen.h"
@@ -47,6 +48,7 @@ public:
         transportReady = ready && !inFlight && !pending;
     }
     PlaylistManager playlist;
+    TimeControls timers;
 private:
     uint32_t beforePlaylist = 0;
     const ScreenConfig* fallbackClock = nullptr;
@@ -58,6 +60,7 @@ private:
     bool fallbackOffMode = false, scheduledOffMode = false;
     uint32_t scheduledOffStart = 0, screenStarted = 0;
     ClockScreen clock;
+    TimeScreen timeScreen{timers};
     TextScreen text;
     WeatherScreen weather;
     CompositeScreen composite;

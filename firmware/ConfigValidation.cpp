@@ -1,5 +1,6 @@
 #include "ConfigManager.h"
 #include "ConfigFields.h"
+#include "TimerDate.h"
 #include <cctype>
 #include <algorithm>
 
@@ -89,7 +90,9 @@ bool ConfigManager::macValid(const char* value) {
 
 bool ConfigManager::screenFrom(JsonObjectConst o, ScreenConfig& s) {
     const char* type = o["type"] | "";
-    if (strcmp(type, "clock") && strcmp(type, "text") && strcmp(type, "weather") && strcmp(type, "composite")) return false;
+    if (strcmp(type, "clock") && strcmp(type, "timer") && strcmp(type, "stopwatch") && strcmp(type, "text") && strcmp(type, "weather") && strcmp(type, "composite")) return false;
+    s.timer = !strcmp(type, "timer");
+    s.stopwatch = !strcmp(type, "stopwatch");
     s.clock = !strcmp(type, "clock");
     s.weather = !strcmp(type, "weather");
     s.composite = !strcmp(type, "composite");
@@ -127,8 +130,8 @@ bool ConfigManager::screenFrom(JsonObjectConst o, ScreenConfig& s) {
     if (!o["font"].isNull() && !o["font"].is<const char*>()) return false;
     const auto font = o["font"].as<JsonString>();
     if (!font.isNull() && font.size() != strlen(font.c_str())) return false;
-    const char* name = font.isNull() ? (s.clock ? "segment" : "classic") : font.c_str();
-    if (s.clock) {
+    const char* name = font.isNull() ? (s.timeDisplay() ? "segment" : "classic") : font.c_str();
+    if (s.timeDisplay()) {
         if (!strcmp(name, "segment")) s.font = ScreenFont::Segment;
         else if (!strcmp(name, "bitmap")) s.font = ScreenFont::Bitmap;
         else return false;
@@ -136,6 +139,28 @@ bool ConfigManager::screenFrom(JsonObjectConst o, ScreenConfig& s) {
         if (!o["colonColor"].isNull()) {
             if (!bounded(o["colonColor"], 0, 0xffffff)) return false;
             s.colonColor = o["colonColor"];
+        }
+        if (s.timer) {
+            if (!getBool(o, "timerFixed", s.timerFixed) || !bounded(o["timerMinute"], 0, 1439)) return false;
+            s.timerMinute = o["timerMinute"];
+            s.timerSecond = 0;
+            if (!o["timerSecond"].isNull()) {
+                if (!bounded(o["timerSecond"], 0, 59)) return false;
+                s.timerSecond = o["timerSecond"];
+            }
+            s.timerDate[0] = 0;
+            if (!o["timerDate"].isNull()) {
+                std::tm date{};
+                if (!readString(o["timerDate"], s.timerDate, true) ||
+                    (*s.timerDate && !parseTimerDate(s.timerDate, date))) return false;
+            }
+            if (!o["timerSeconds"].isNull()) {
+                if (!bounded(o["timerSeconds"], 1, 359999)) return false;
+                s.timerSeconds = o["timerSeconds"];
+            } else {
+                if (!bounded(o["timerMinutes"], 1, 5999)) return false;
+                s.timerSeconds = o["timerMinutes"].as<uint32_t>() * 60;
+            }
         }
         return getBool(o, "blink", s.blink);
     }
@@ -191,7 +216,7 @@ bool ConfigManager::screenFrom(JsonObjectConst o, ScreenConfig& s) {
 void ConfigManager::screenTo(JsonObject o, const ScreenConfig& s) {
     o["id"] = s.id;
     o["name"] = s.name;
-    o["type"] = s.composite ? "composite" : s.weather ? "weather" : s.clock ? "clock" : "text";
+    o["type"] = s.composite ? "composite" : s.weather ? "weather" : s.timer ? "timer" : s.stopwatch ? "stopwatch" : s.clock ? "clock" : "text";
     o["color"] = s.color;
     o["background"] = s.background;
     if (s.weather || s.composite) {
@@ -211,10 +236,19 @@ void ConfigManager::screenTo(JsonObject o, const ScreenConfig& s) {
         o["lineColor"] = s.lineColor;
     }
     o["blink"] = s.blink;
-    if (s.clock) {
+    if (s.timeDisplay()) {
         o["font"] = s.font == ScreenFont::Bitmap ? "bitmap" : "segment";
         if (s.colonColor == ScreenConfig::InheritColor) o["colonColor"] = nullptr;
         else o["colonColor"] = s.colonColor;
+        if (s.timer) {
+            o["timerFixed"] = s.timerFixed;
+            o["timerMinute"] = s.timerMinute;
+            o["timerSecond"] = s.timerSecond;
+            o["timerDate"] = s.timerDate;
+            o["timerSeconds"] = s.timerSeconds;
+            o["timerMinutes"] = std::max<uint32_t>(1, s.timerSeconds / 60);
+        }
+        if (!s.clock) return;
     } else o["font"] = s.font == ScreenFont::Bold ? "bold" : "classic";
     o["text"] = s.text;
     o["scale"] = s.scale;

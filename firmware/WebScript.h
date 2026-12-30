@@ -301,12 +301,38 @@ function syncColon() {
   form.colonColor.disabled = yes(form.colonSame);
   if (yes(form.colonSame)) form.colonColor.value = form.color.value;
 }
+function syncTimerMode() {
+  const fixed = yes(screenForm.elements.timerFixed);
+  $('timer-target').hidden = $('timer-date').hidden = !fixed;
+  $('timer-target-date').disabled = !fixed || screenForm.elements.type.value !== 'timer';
+  nodes('.timer-duration').forEach(label => { label.hidden = fixed; });
+  $('timer-target-time').disabled = !fixed || screenForm.elements.type.value !== 'timer';
+  timerDuration.disabled = timerMinutes.disabled = fixed || screenForm.elements.type.value !== 'timer';
+}
+screenForm.elements.timerFixed.onchange = syncTimerMode;
+const timerDuration = $('timer-duration-time'), timerMinutes = $('timer-duration-minutes');
+const durationText = seconds => [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+  .map(n => String(n).padStart(2, '0')).join(':');
+function durationSeconds(text) {
+  const match = /^(\d{1,2}):([0-5]\d):([0-5]\d)$/.exec(text);
+  return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : 0;
+}
+timerMinutes.oninput = () => {
+  const n = Number(timerMinutes.value);
+  if (Number.isInteger(n) && n >= 0 && n <= 5999) timerDuration.value = durationText(n * 60);
+};
+timerDuration.oninput = () => {
+  const n = durationSeconds(timerDuration.value);
+  if (n) timerMinutes.value = Math.floor(n / 60);
+};
 function kind(font) {
   const form = screenForm.elements;
-  const clock = form.type.value === 'clock';
+  const clock = ['clock', 'timer', 'stopwatch'].includes(form.type.value);
   const weather = form.type.value === 'weather';
   const composite = form.type.value === 'composite';
   $('clock-options').hidden = !clock;
+  $('timer-options').hidden = form.type.value !== 'timer';
+  syncTimerMode();
   $('text-options').hidden = clock || weather;
   $('weather-options').hidden = !weather && !composite;
   $('composite-options').hidden = !composite;
@@ -359,7 +385,13 @@ function loadEditor(screen = {id: 0, name: '', type: 'text', color: 0xff9f43, ba
   }
   screenForm.elements.scrollLevel.value = screen.scrollLevel ??
     (screen.speed === 0 ? 0 : screen.speed <= 16 ? 1 : screen.speed <= 40 ? 2 : 3);
-  kind(screen.font ?? (screen.type === 'clock' ? 'segment' : 'classic'));
+  $('timer-target-time').value = durationText((screen.timerMinute ?? 720) * 60 + (screen.timerSecond ?? 0));
+  $('timer-target-date').value = screen.timerDate || '';
+  const seconds = screen.timerSeconds ?? (screen.timerMinutes ?? 120) * 60;
+  timerMinutes.value = Math.floor(seconds / 60);
+  timerDuration.value = durationText(seconds);
+  setYes(screenForm.elements.timerFixed, !!screen.timerFixed);
+  kind(screen.font ?? (['clock', 'timer', 'stopwatch'].includes(screen.type) ? 'segment' : 'classic'));
   $('weather-station').value = screen.station || '';
   weatherColors('value', screen.valueColors || [0xffffff, 0xffffff, 0xffffff]);
   weatherColors('label', screen.labelColors || [0x66ccff, 0x66ccff, 0x66ccff]);
@@ -406,8 +438,10 @@ function screenList() {
   $('screen-list').replaceChildren(...model.screens.map(s => {
     const row = el('div', undefined, 'row');
     const info = el('div');
-    info.append(el('strong', s.name), el('p', (s.type === 'clock' ? 'Hodiny' : s.type === 'weather' ? 'wxmet.cz' : s.type === 'composite' ? 'Kombinovaná' : 'Text') + (s.id === model.screenActive ? ' · aktivní' : '')));
-    const actions = el('div', undefined, 'actions');
+    info.append(el('strong', s.name), el('p', (s.type === 'clock' ? 'Hodiny' : s.type === 'timer' ? 'Časovač' : s.type === 'stopwatch' ? 'Stopky' : s.type === 'weather' ? 'wxmet.cz' : s.type === 'composite' ? 'Kombinovaná' : 'Text') + (s.id === model.screenActive ? ' · aktivní' : '')));
+    const controls = el('div', undefined, 'screen-controls');
+    const actions = el('div', undefined, 'actions screen-main-actions');
+    controls.append(actions);
     actions.append(button('Aktivovat', async () => { await api('/api/screens/' + s.id + '/activate', 'POST'); await poll(); }),
       iconButton('Upravit', 'edit', () => loadEditor(s)),
       iconButton('Kopírovat', 'copy', async () => {
@@ -428,7 +462,19 @@ function screenList() {
         if (model.edit === s.id) loadEditor();
         await loadScreens();
       }, 'danger'));
-    row.append(info, actions);
+    if (s.type === 'stopwatch' || (s.type === 'timer' && !s.timerFixed)) {
+      const timeActions = el('div', undefined, 'time-actions');
+      for (const [label, action] of [['Start', 'start'], ['Pauza', 'pause'], ['Reset', 'reset']]) {
+        const control = button(label, async () => {
+          await api('/api/timers/' + s.id, 'POST', {action});
+          notice(label + ' · ' + s.name);
+        });
+        control.setAttribute('aria-label', label + ' · ' + s.name);
+        timeActions.append(control);
+      }
+      controls.append(timeActions);
+    }
+    row.append(info, controls);
     return row;
   }));
   options($('playlist-add'), model.screens);
@@ -457,6 +503,21 @@ screenForm.addEventListener('submit', event => {
       singlePass: form.type.value === 'text' && yes(form.singlePass),
       reverseScroll: form.reverseScroll.value === 'right', pauseMs: Number(form.pauseMs.value)
     };
+    if (data.type === 'timer') {
+      const seconds = durationSeconds(timerDuration.value);
+      data.timerFixed = yes(form.timerFixed);
+      if (!data.timerFixed && (seconds < 1 || seconds > 359999))
+        throw new Error('Délka musí být 00:00:01 až 99:59:59.');
+      if (data.timerFixed && !$('timer-target-time').value.match(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/))
+        throw new Error('Zadejte cílový čas HH:mm:ss.');
+      // Browsers may omit seconds when the value ends in :00.
+      const parts = $('timer-target-time').value.split(':').map(Number);
+      const targetSeconds = parts[0] * 3600 + parts[1] * 60 + (parts[2] || 0);
+      data.timerMinute = data.timerFixed ? Math.floor(targetSeconds / 60) : 720;
+      data.timerSecond = data.timerFixed ? targetSeconds % 60 : 0;
+      data.timerDate = data.timerFixed ? $('timer-target-date').value : '';
+      data.timerSeconds = data.timerFixed ? 7200 : seconds;
+    }
     if (data.type === 'weather' || data.type === 'composite') {
       data.station = $('weather-station').value.trim();
       if (!/^[0-9a-f]{1,32}$/i.test(data.station)) throw new Error('Vyberte stanici wxmet.cz.');

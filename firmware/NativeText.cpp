@@ -39,61 +39,97 @@ size_t NativeText::capacity(const ScreenConfig& s) {
     return 29 + count * (4 + width * 2);
 }
 
-size_t NativeText::encode(const ScreenConfig& s, Frame& scratch, uint8_t* out, size_t room) {
-    const size_t size = capacity(s);
-    if (!out || size <= 29 || room < size || size > 12 * 1024) return 0;
+namespace {
+using Sink = NativeText::Sink;
+void makeHeader(const ScreenConfig& s, uint8_t* out, size_t size, size_t total) {
+    le(out, size, 2);
+    out[2] = 0; out[3] = 1; out[4] = 0;
+    le(out + 5, size - 15, 4);
+    le(out + 9, 0, 4);
+    out[13] = 0;
+    out[14] = IPixelProtocol::transientSlot;
+    le(out + 15, total, 2);
+    out[17] = 1; out[18] = 1;
+    out[19] = s.reverseScroll ? 2 : 1;
+    out[20] = std::clamp<int>((s.speed * 100 + 60) / 120, 1, 100);
+    out[21] = s.textEffect == TextEffect::None ? 1 : 0;
+    rgb(out + 22, s.color);
+    out[25] = 1;
+    rgb(out + 26, s.background);
+}
+
+bool emitGlyphs(const ScreenConfig& s, Frame& scratch, Sink sink, void* context) {
     const int scale = scaleFor(s), width = scale == 2 ? 16 : 8;
     const bool bold = s.font == ScreenFont::Bold;
-    uint8_t* p = out + 15;
-    uint8_t* count = p;
-    p += 2;
-    *p++ = 1;
-    *p++ = 1;
-    *p++ = s.reverseScroll ? 2 : 1;
-    *p++ = std::clamp<int>((s.speed * 100 + 60) / 120, 1, 100);
-    *p++ = s.textEffect == TextEffect::None ? 1 : 0;
-    rgb(p, s.color); p += 3;
-    *p++ = 1;
-    rgb(p, s.background); p += 3;
-    uint16_t chars = 0;
-    const char* starts[241];
+    const char* starts[240];
     const char* text = s.text;
-    while (*text && chars < 240) {
-        starts[chars++] = text;
-        if (!FontManager::next(text)) return 0;
+    size_t original = 0;
+    while (*text && original < 240) {
+        starts[original++] = text;
+        if (!FontManager::next(text)) return false;
     }
-    const size_t original = chars;
     const size_t total = paddedCount(s, original, width);
     for (size_t i = 0; i < total; ++i) {
         const size_t index = s.reverseScroll ? total - 1 - i : i;
-        scratch.clear(0);
+        uint8_t glyphBytes[36]{};
+        glyphBytes[0] = width == 16 ? 1 : 0;
+        rgb(glyphBytes + 1, index < original ? TextStyle::color(s, index, original) : s.color);
         if (index < original) {
+            scratch.clear(0);
             const char* start = starts[index];
             text = start;
             FontManager::next(text);
             char glyph[5]{};
             const size_t n = text - start;
-            if (n > 4) return 0;
+            if (n > 4) return false;
             memcpy(glyph, start, n);
             FontManager::draw(scratch, glyph, 0, (16 - (2 + 7 * scale)) / 2, scale, 0xffffff, bold, s.lowercase);
+            for (int y = 0; y < 16; ++y)
+                for (int block = 0; block < width / 8; ++block)
+                    for (int x = 0; x < 8; ++x)
+                        if (scratch.rgb[(y * Frame::width + block * 8 + x) * 3])
+                            glyphBytes[4 + y * (width / 8) + block] |= 1u << x;
         }
-        *p++ = width == 16 ? 1 : 0;
-        rgb(p, index < original ? TextStyle::color(s, index, original) : s.color); p += 3;
-        for (int y = 0; y < 16; ++y) {
-            for (int block = 0; block < width / 8; ++block) {
-                uint8_t bits = 0;
-                for (int x = 0; x < 8; ++x)
-                    if (scratch.rgb[(y * Frame::width + block * 8 + x) * 3]) bits |= 1u << x;
-                *p++ = bits;
-            }
-        }
+        if (!sink(context, glyphBytes, 4 + width * 2)) return false;
     }
-    le(count, total, 2);
-    le(out, size, 2);
-    out[2] = 0; out[3] = 1; out[4] = 0;
-    le(out + 5, size - 15, 4);
-    le(out + 9, IPixelProtocol::crc32(out + 15, size - 15), 4);
-    out[13] = 0;
-    out[14] = IPixelProtocol::transientSlot;
-    return size;
+    return true;
+}
+
+bool checksum(void* context, const uint8_t* bytes, size_t count) {
+    auto& crc = *static_cast<uint32_t*>(context);
+    while (count--) {
+        crc ^= *bytes++;
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0u);
+    }
+    return true;
+}
+}
+
+bool NativeText::stream(const ScreenConfig& s, Frame& scratch, Sink sink, void* context) {
+    const size_t size = capacity(s);
+    if (!sink || size <= 29 || size > MaxPacket) return false;
+    const int width = scaleFor(s) == 2 ? 16 : 8;
+    uint8_t header[29]{};
+    makeHeader(s, header, size, paddedCount(s, glyphCount(s), width));
+    uint32_t crc = 0xffffffffu;
+    checksum(&crc, header + 15, 14);
+    if (!emitGlyphs(s, scratch, checksum, &crc)) return false;
+    le(header + 9, ~crc, 4);
+    return sink(context, header, sizeof(header)) && emitGlyphs(s, scratch, sink, context);
+}
+
+size_t NativeText::encode(const ScreenConfig& s, Frame& scratch, uint8_t* out, size_t room) {
+    const size_t size = capacity(s);
+    if (!out || room < size) return 0;
+    struct Buffer { uint8_t* data; size_t remaining; } buffer{out, room};
+    const auto copy = [](void* context, const uint8_t* bytes, size_t count) {
+        auto& b = *static_cast<Buffer*>(context);
+        if (count > b.remaining) return false;
+        memcpy(b.data, bytes, count);
+        b.data += count;
+        b.remaining -= count;
+        return true;
+    };
+    return stream(s, scratch, copy, &buffer) ? size : 0;
 }

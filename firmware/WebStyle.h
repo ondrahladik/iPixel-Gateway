@@ -41,6 +41,7 @@ button,select{height:40px} .playlist-row .actions{align-items:flex-end} .playlis
 .actions{flex-wrap:wrap;gap:8px}.form>button,.login form>button{justify-self:start}
 .row{justify-content:space-between;border-bottom:1px solid var(--line);padding:0 0 10px;flex-wrap:wrap}.row:last-child{border-bottom:0}
 .row strong{overflow-wrap:anywhere}.row p{font-size:.82rem}.row input{width:88px}.row input[type=time]{width:132px}.details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:0;overflow-wrap:anywhere}
+#screen-list .row{align-items:flex-start} .screen-controls{display:grid;gap:8px;width:max-content;max-width:100%;margin-left:auto} .screen-main-actions{flex-wrap:nowrap} .time-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px} .time-actions button{width:100%}
 .playlist-name{display:flex;align-items:center;gap:10px;min-width:0}
 .drag-handle{cursor:grab;touch-action:none;user-select:none;font-size:1.35rem;padding:4px 10px}
 .dragging{opacity:.55}.drop-target{outline:2px solid var(--mint);outline-offset:3px}

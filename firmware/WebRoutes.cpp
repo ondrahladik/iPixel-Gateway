@@ -147,6 +147,49 @@ void WebServerManager::route(httpd_method_t method, const String& uri, JsonObjec
         } else reply.error(405, "method", "Nepodporovaná metoda.");
         return;
     }
+    if (uri.startsWith("/api/timers/")) {
+        const auto& cfg = config.get();
+        const char* p = uri.c_str() + strlen("/api/timers/");
+        uint32_t id = 0;
+        bool valid = *p != 0;
+        for (; *p && valid; ++p) {
+            if (*p < '0' || *p > '9' || uint64_t(id) * 10 + (*p - '0') >= UINT32_MAX) valid = false;
+            else id = id * 10 + (*p - '0');
+        }
+        const int index = valid ? cfg.index(id) : -1;
+        if (index < 0 || (!cfg.screens[index].timer && !cfg.screens[index].stopwatch)) {
+            reply.error(404, "timer", "Časovač nebo stopky neexistují.");
+            return;
+        }
+        const auto& item = cfg.screens[index];
+        screens.timers.retain(cfg);
+        const uint32_t now = millis();
+        if (method == HTTP_POST) {
+            if (item.timer && item.timerFixed) {
+                reply.error(409, "fixed_timer", "Časovač podle času dne nemá ruční ovládání.");
+                return;
+            }
+            const char* action = data["action"] | "";
+            TimeControls::Action command;
+            if (!strcmp(action, "start")) command = TimeControls::Action::Start;
+            else if (!strcmp(action, "pause")) command = TimeControls::Action::Pause;
+            else if (!strcmp(action, "reset")) command = TimeControls::Action::Reset;
+            else { reply.error(422, "action", "Použijte start, pause nebo reset."); return; }
+            screens.timers.control(item, command, now);
+            reply.code = 202;
+        } else if (method != HTTP_GET) {
+            reply.error(405, "method", "Nepodporovaná metoda.");
+            return;
+        }
+        screens.timers.retain(cfg);
+        screens.timers.tick(now);
+        const auto& state = screens.timers.get(item, now);
+        reply.json["running"] = state.running;
+        reply.json["elapsedMs"] = state.elapsedMs;
+        reply.json["remainingMs"] = item.timer && !item.timerFixed ? state.limitMs - state.elapsedMs : 0;
+        reply.json["fixed"] = item.timer && item.timerFixed;
+        return;
+    }
     if (uri == screenBase || uri.startsWith("/api/screens/")) {
         screensRoute(method, uri, data, reply);
         return;

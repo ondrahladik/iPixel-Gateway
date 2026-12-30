@@ -82,6 +82,15 @@ async function main() {
             if (endpoint === '/api/screens') {
                 if (method === 'POST') {
                     const data = req.postDataJSON();
+                    if (data.type === 'timer' || data.type === 'stopwatch') {
+                        if (data.type === 'timer') {
+                            assert.equal(data.timerFixed, false);
+                            assert.equal(data.timerSeconds, 7200);
+                        }
+                        const id = data.type === 'timer' ? 6 : 7;
+                        savedScreens.push({...data, id});
+                        return json({id}, 201);
+                    }
                     if (data.type === 'composite') {
                         assert.equal(data.scrollLevel, 2);
                         assert.equal(data.speed, 8);
@@ -120,6 +129,10 @@ async function main() {
                     return json({id: 2, ok: true}, 201);
                 }
                 return json({active: 1, screens: savedScreens});
+            }
+            if (endpoint === '/api/timers/7' && method === 'POST') {
+                assert.equal(req.postDataJSON().action, 'start');
+                return json({running: true}, 202);
             }
             if (endpoint === '/api/screens/1' && method === 'PUT') {
                 const data = req.postDataJSON();
@@ -279,6 +292,7 @@ async function main() {
             page.waitForResponse(response => response.url().endsWith('/api/playlist') && response.request().method() === 'PUT'),
             page.locator('#save-playlist').click()
         ]);
+        await page.waitForFunction(() => !document.getElementById('save-playlist').disabled);
         assert.equal(playlist.mode, 'daily');
         await page.getByLabel('Režim sekvence').selectOption('combined');
         await page.locator('#combined-list').selectOption('daily');
@@ -360,6 +374,30 @@ async function main() {
         await page.locator('#screen-form [name=scrollLevel]').selectOption('2');
         await page.getByRole('button', {name: 'Uložit obrazovku'}).click();
         await page.getByText('Obrazovka uložena.').waitFor();
+        await page.getByRole('button', {name: 'Přidat obrazovku'}).click();
+        await page.locator('#screen-form [name=type]').selectOption('timer');
+        await page.locator('#screen-form [name=name]').fill('Odpočet');
+        await page.locator('#timer-duration-minutes').fill('120');
+        assert.equal(await page.locator('#timer-duration-time').inputValue(), '02:00:00');
+        await page.locator('#screen-form [name=timerFixed]').selectOption('true');
+        await page.locator('#timer-target-date').fill('2027-01-01');
+        assert(await page.locator('#timer-target-date').isVisible());
+        await page.locator('#screen-form [name=timerFixed]').selectOption('false');
+        await page.locator('#timer-duration-time').fill('99:59:59');
+        assert.equal(await page.locator('#timer-duration-minutes').inputValue(), '5999');
+        await page.locator('#timer-duration-minutes').fill('120');
+        await page.getByRole('button', {name: 'Uložit obrazovku'}).click();
+        await page.getByText('Obrazovka uložena.').waitFor();
+        await page.getByRole('button', {name: 'Přidat obrazovku'}).click();
+        await page.locator('#screen-form [name=type]').selectOption('stopwatch');
+        await page.locator('#screen-form [name=name]').fill('Měření');
+        await page.getByRole('button', {name: 'Uložit obrazovku'}).click();
+        const watchRow = page.locator('#screen-list .row').filter({hasText: 'Měření'});
+        await watchRow.locator('.time-actions').waitFor();
+        const mainBox = await watchRow.locator('.screen-main-actions').boundingBox();
+        const timeBox = await watchRow.locator('.time-actions').boundingBox();
+        assert(Math.abs(mainBox.x - timeBox.x) < 1 && Math.abs(mainBox.width - timeBox.width) < 1 && timeBox.y > mainBox.y);
+        await page.getByRole('button', {name: 'Start · Měření'}).click();
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert(requests.some(([method, endpoint]) => method === 'POST' && endpoint === '/api/screens'));
         assert.deepEqual(errors, []);

@@ -19,7 +19,13 @@ struct ScreenConfig {
     uint32_t color = 0xff9f43, background = 0, colonColor = InheritColor;
     ScreenFont font = ScreenFont::Bitmap;
     uint8_t scale = 0, align = 1, speed = 16, scrollLevel = 1;
-    bool clock = true, weather = false, composite = false, blink = false, scroll = false, autoScroll = true, nativeScroll = false, lowercase = false;
+    bool clock = true, timer = false, stopwatch = false, weather = false, composite = false, blink = false, scroll = false, autoScroll = true, nativeScroll = false, lowercase = false;
+    bool timerFixed = false;
+    uint16_t timerMinute = 720;
+    uint8_t timerSecond = 0;
+    uint32_t timerSeconds = 7200;
+    char timerDate[11] = "";
+    bool timeDisplay() const { return clock || timer || stopwatch; }
     TextEffect textEffect = TextEffect::None;
     uint32_t effectColor = 0x00aaff;
     uint16_t pauseMs = 0;

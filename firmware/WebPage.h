@@ -45,7 +45,7 @@ inline constexpr char WebPage[] = R"WEB(<!doctype html>
       <h2 id="editor-title">Nová obrazovka</h2>
       <div class="form-grid">
         <label>Název<input name="name" maxlength="48" required></label>
-        <label>Typ<select name="type"><option value="clock">Hodiny</option><option value="text">Vlastní text</option><option value="weather">wxmet.cz</option><option value="composite">Kombinovaná</option></select></label>
+        <label>Typ<select name="type"><option value="clock">Hodiny</option><option value="timer">Časovač</option><option value="stopwatch">Stopky</option><option value="text">Vlastní text</option><option value="weather">wxmet.cz</option><option value="composite">Kombinovaná</option></select></label>
         <label id="font-field">Písmo<select name="font"></select></label>
         <label id="foreground-field">Barva popředí<input name="color" type="color"></label>
         <label>Barva pozadí<input name="background" type="color"></label>
@@ -54,6 +54,13 @@ inline constexpr char WebPage[] = R"WEB(<!doctype html>
         <label>Barva dvojteček<input name="colonColor" type="color"></label>
         <label>Stejná barva jako číslice<select name="colonSame" data-boolean><option value="true" selected>Ano</option><option value="false">Ne</option></select></label>
         <label class="wide">Blikající dvojtečky<select name="blink" data-boolean><option value="true">Ano</option><option value="false" selected>Ne</option></select></label>
+      </div>
+      <div id="timer-options" class="form-grid" hidden>
+        <label class="wide">Režim časovače<select name="timerFixed" data-boolean><option value="false">Délka odpočtu</option><option value="true">Čas dne</option></select></label>
+        <label id="timer-date" hidden>Datum cíle (prázdné = denně)<input id="timer-target-date" type="date" min="1970-01-01" max="2099-12-31"></label>
+        <label id="timer-target" hidden>Cílový čas<input id="timer-target-time" type="time" step="1" value="12:00:00"></label>
+        <label class="timer-duration">Délka (HH:mm:ss)<input id="timer-duration-time" type="text" inputmode="text" value="02:00:00" maxlength="8"></label>
+        <label class="timer-duration">Celé minuty<input id="timer-duration-minutes" type="number" min="0" max="5999" value="120"></label>
       </div>
       <div id="text-options" class="form-grid" hidden>
         <label class="wide">Text<input name="text" maxlength="240"></label>

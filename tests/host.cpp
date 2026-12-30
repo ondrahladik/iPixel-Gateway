@@ -503,6 +503,85 @@ static void displayScheduleTest() {
     puts("Plán vypnutí, půlnoc, validace a pozastavení sekvence: OK");
 }
 
+static void timeScreensTest() {
+    ScreenConfig timer;
+    timer.id = 2; timer.clock = false; timer.timer = true; timer.timerSeconds = 60;
+    TimeControls controls;
+    using Action = TimeControls::Action;
+    auto& state = controls.get(timer, UINT32_MAX - 500);
+    assert(!state.running && state.limitMs == 60000);
+    controls.control(timer, Action::Start, UINT32_MAX - 500);
+    controls.tick(499);
+    assert(state.elapsedMs == 1000 && state.running);
+    controls.control(timer, Action::Pause, 1499);
+    assert(state.elapsedMs == 2000 && !state.running);
+    controls.tick(9000);
+    controls.control(timer, Action::Start, 9000);
+    controls.tick(67000);
+    assert(state.elapsedMs == 60000 && !state.running);
+    controls.control(timer, Action::Reset, 67001);
+    assert(state.elapsedMs == 0 && !state.running);
+    ScreenConfig watch;
+    watch.id = 3; watch.clock = false; watch.stopwatch = true;
+    controls.control(watch, Action::Start, 70000);
+    controls.tick(72500);
+    assert(controls.get(watch, 72500).elapsedMs == 2500);
+    timer.timerFixed = true; timer.timerMinute = 0;
+    TimeScreen screen(controls);
+    screen.begin(timer, 0);
+    std::tm local{}; local.tm_hour = 23; local.tm_min = 59; local.tm_sec = 59;
+    screen.update(0, &local);
+    Frame actual, expected;
+    screen.render(actual);
+    std::tm value{}; value.tm_sec = 1;
+    ClockScreen::draw(expected, &value, timer);
+    assert(actual == expected);
+    screen.update(0, nullptr);
+    screen.render(actual);
+    ClockScreen::draw(expected, nullptr, timer);
+    assert(actual == expected);
+    local.tm_hour = 0; local.tm_min = 0; local.tm_sec = 0;
+    screen.update(0, &local);
+    screen.render(actual);
+    value.tm_sec = 0;
+    ClockScreen::draw(expected, &value, timer);
+    assert(actual == expected);
+    JsonDocument doc;
+    ConfigManager::screenTo(doc.to<JsonObject>(), timer);
+    ScreenConfig restored;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), restored));
+    assert(restored.timer && restored.timerFixed && restored.timerMinute == 0 && restored.timerSeconds == 60);
+    doc["timerSeconds"] = 359999;
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), restored) && restored.timerSeconds == 359999);
+    doc["timerSeconds"] = 360000;
+    assert(!ConfigManager::screenFrom(doc.as<JsonObjectConst>(), restored));
+    doc.clear();
+    strcpy(timer.timerDate, "2027-01-01");
+    timer.timerMinute = 720; timer.timerSecond = 10;
+    local.tm_year = 127; local.tm_mon = 0; local.tm_mday = 1;
+    local.tm_hour = 12; local.tm_min = 0; local.tm_sec = 0; local.tm_isdst = -1;
+    screen.begin(timer, 0); screen.update(0, &local); screen.render(actual);
+    value.tm_sec = 10;
+    ClockScreen::draw(expected, &value, timer);
+    assert(actual == expected);
+    strcpy(timer.timerDate, "2099-12-31");
+    screen.update(0, &local); screen.render(actual);
+    value.tm_hour = 99; value.tm_min = 59; value.tm_sec = 59;
+    ClockScreen::draw(expected, &value, timer);
+    assert(actual == expected);
+    strcpy(timer.timerDate, "2026-02-29");
+    ConfigManager::screenTo(doc.to<JsonObject>(), timer);
+    assert(!ConfigManager::screenFrom(doc.as<JsonObjectConst>(), restored));
+    strcpy(timer.timerDate, "2028-02-29");
+    doc.clear();
+    ConfigManager::screenTo(doc.to<JsonObject>(), timer);
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), restored));
+    doc.clear();
+    ConfigManager::screenTo(doc.to<JsonObject>(), watch);
+    assert(ConfigManager::screenFrom(doc.as<JsonObjectConst>(), restored) && restored.stopwatch && !restored.timer);
+    puts("Časovač, stopky, ovládání, půlnoc a přetečení millis: OK");
+}
+
 static void lowercaseTest() {
     Frame mixed, upper, accented, accentUpper;
     FontManager::draw(mixed, "RadioCaffe", 0, 3, 1, 0xffffff, false, true);
@@ -562,6 +641,28 @@ static void nativeTextTest() {
     const uint32_t paddedCrc = uint32_t(padded[9]) | uint32_t(padded[10]) << 8 |
         uint32_t(padded[11]) << 16 | uint32_t(padded[12]) << 24;
     assert(paddedCrc == IPixelProtocol::crc32(padded + 15, paddedSize - 15));
+    // Explicit spaces remain blank glyphs, including at the end of the text.
+    s.reverseScroll = false;
+    s.singlePass = false;
+    s.nativeGap = false;
+    strcpy(s.text, "A  B ");
+    const size_t spacesSize = NativeText::encode(s, scratch, padded, sizeof(padded));
+    assert(spacesSize == 29 + 5 * 20 && padded[15] == 5);
+    for (size_t glyph : {size_t(1), size_t(2), size_t(4)})
+        for (size_t b = 4; b < 20; ++b) assert(padded[29 + glyph * 20 + b] == 0);
+    struct StreamCheck { const uint8_t* expected; size_t remaining; } check{padded, spacesSize};
+    const auto compare = [](void* context, const uint8_t* data, size_t count) {
+        auto& c = *static_cast<StreamCheck*>(context);
+        if (count > c.remaining || memcmp(c.expected, data, count)) return false;
+        c.expected += count;
+        c.remaining -= count;
+        return true;
+    };
+    assert(NativeText::stream(s, scratch, compare, &check) && !check.remaining);
+    const auto reject = [](void*, const uint8_t*, size_t) { return false; };
+    assert(!NativeText::stream(s, scratch, reject, nullptr));
+    s.nativeGap = true;
+    assert(NativeText::capacity(s) > spacesSize);
     s.scale = 2;
     memset(s.text, 'A', 240);
     s.text[240] = 0;
@@ -1035,6 +1136,7 @@ int main() {
     packetTest();
     graphicsTest();
     clockTest();
+    timeScreensTest();
     playlistTest();
     playlistRestoreTest();
     singlePassTest();

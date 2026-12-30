@@ -24,7 +24,8 @@ void ScreenManager::activate(const Config& cfg, uint32_t requested, uint32_t now
     id = item.id;
     screen = item.composite ? static_cast<Screen*>(&composite) :
              item.weather ? static_cast<Screen*>(&weather) :
-             item.clock ? static_cast<Screen*>(&clock) : static_cast<Screen*>(&text);
+             item.clock ? static_cast<Screen*>(&clock) :
+             (item.timer || item.stopwatch) ? static_cast<Screen*>(&timeScreen) : static_cast<Screen*>(&text);
     screen->begin(item, now);
     blank = false;
     due = true;
@@ -229,6 +230,8 @@ bool ScreenManager::stepSinglePass(TextScreen& target, uint32_t now) {
 }
 
 bool ScreenManager::tick(const Config& cfg, uint32_t now, const std::tm* time) {
+    timers.retain(cfg);
+    timers.tick(now);
     if (scheduledOffMode) return false;
     const bool waitNative = notificationActive && notice.endOnPasses && nativeText() && !nativePassReady;
     if (notificationActive && notice.endOnPasses && !waitNative) noticeText.update(now, time);

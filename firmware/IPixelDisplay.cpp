@@ -3,7 +3,6 @@
 #include "ConfigManager.h"
 #include <algorithm>
 #include <ctime>
-#include <memory>
 
 using namespace IPixelProtocol;
 
@@ -40,7 +39,10 @@ IPixelDisplay::Result IPixelDisplay::send(const uint8_t* bytes, size_t count, ui
     xQueueReset(notices);
     report("TX", bytes, count, 15);
     if (!write(bytes, count)) return Result::Transport;
-    const auto opcode = read16(bytes + 2);
+    return waitReply(read16(bytes + 2), expected, reply);
+}
+
+IPixelDisplay::Result IPixelDisplay::waitReply(uint16_t opcode, uint8_t expected, Notice* reply) {
     const uint32_t started = millis();
     while (client->isConnected() && millis() - started < 900) {
         Notice received{};
@@ -91,10 +93,51 @@ IPixelDisplay::Result IPixelDisplay::show(const Frame& frame) {
 }
 
 IPixelDisplay::Result IPixelDisplay::showText(const ScreenConfig& settings, Frame& scratch) {
+    if (!client || !tx || !notices) return Result::Transport;
     const size_t size = NativeText::capacity(settings);
-    std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[size]);
-    if (!bytes || !NativeText::encode(settings, scratch, bytes.get(), size)) return Result::Rejected;
-    return send(bytes.get(), size, 3, nullptr);
+    const size_t limit = attPayload(client->getMTU());
+    struct StreamBuffer {
+        IPixelDisplay* display;
+        size_t limit, used = 0, sent = 0;
+        uint32_t started = 0, budget = 0;
+        bool response = false, attempted = false;
+        uint8_t bytes[512];
+    } buffer{this, limit};
+    buffer.response = tx->canWrite();
+    buffer.budget = std::clamp<size_t>(((size + limit - 1) / limit) * 40, 2400, 10000);
+    const auto flush = [](StreamBuffer& b) {
+        if (!b.used) return true;
+        if (!b.sent) b.started = millis();
+        else if (!b.response) vTaskDelay(pdMS_TO_TICKS(12) + 1);
+        b.attempted = true;
+        if (millis() - b.started > b.budget || !b.display->write(b.bytes, b.used)) return false;
+        b.sent += b.used;
+        b.used = 0;
+        return true;
+    };
+    struct SinkContext {
+        StreamBuffer* buffer;
+        decltype(flush)* flushFn;
+    } context{&buffer, &flush};
+    const auto collect = [](void* opaque, const uint8_t* bytes, size_t count) {
+        auto& ctx = *static_cast<SinkContext*>(opaque);
+        auto& b = *ctx.buffer;
+        while (count) {
+            const size_t part = std::min(count, b.limit - b.used);
+            memcpy(b.bytes + b.used, bytes, part);
+            b.used += part;
+            bytes += part;
+            count -= part;
+            if (b.used == b.limit && !(*ctx.flushFn)(b)) return false;
+        }
+        return true;
+    };
+    xQueueReset(notices);
+    if (!NativeText::stream(settings, scratch, collect, &context) || !flush(buffer))
+        return buffer.attempted ? Result::Transport : Result::Rejected;
+    if (buffer.sent != size) return Result::Transport;
+    if (trace) log.add("BLE nativni text %u B", static_cast<unsigned>(size));
+    return waitReply(0x0100, 3, nullptr);
 }
 
 bool IPixelDisplay::repair(const Frame& frame) {
