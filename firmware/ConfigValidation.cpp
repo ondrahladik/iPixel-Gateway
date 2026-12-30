@@ -264,14 +264,39 @@ bool ConfigManager::playlistFrom(JsonObjectConst o, Config& cfg) {
         for (JsonObjectConst item : schedule) {
             if (!bounded(item["id"], 1, UINT32_MAX - 1) || cfg.index(item["id"].as<uint32_t>()) < 0 ||
                 !bounded(item["minute"], 0, 1439)) return false;
-            if (!item["seconds"].isNull() && !bounded(item["seconds"], 1, 86400)) return false;
-            cfg.schedule[cfg.scheduleCount++] = {item["id"].as<uint32_t>(), item["minute"].as<uint16_t>(),
-                                                item["seconds"] | 10u};
+            uint32_t seconds = cfg.playlistMode == PlaylistMode::Daily ? 0 : 60;
+            if (!item["endSecond"].isNull()) {
+                if (!bounded(item["endSecond"], 0, 86399)) return false;
+                // Round legacy second-based endpoints up to a whole minute.
+                const uint32_t end = ((item["endSecond"].as<uint32_t>() + 59) / 60) % 1440;
+                seconds = ((end + 1440 - item["minute"].as<uint32_t>()) % 1440) * 60;
+                if (!seconds) seconds = 86400;
+            } else if (!item["endMinute"].isNull()) {
+                if (!bounded(item["endMinute"], 0, 1439)) return false;
+                const uint32_t start = item["minute"].as<uint32_t>();
+                const uint32_t end = item["endMinute"].as<uint32_t>();
+                seconds = ((end + 1440 - start) % 1440) * 60;
+                if (!seconds) seconds = 86400;
+            } else if (!item["seconds"].isNull()) {
+                if (!bounded(item["seconds"], 1, 86400)) return false;
+                if (cfg.playlistMode != PlaylistMode::Daily) seconds = ((item["seconds"].as<uint32_t>() + 59) / 60) * 60;
+            }
+            cfg.schedule[cfg.scheduleCount++] = {item["id"].as<uint32_t>(), item["minute"].as<uint16_t>(), seconds};
         }
         std::sort(cfg.schedule, cfg.schedule + cfg.scheduleCount,
                   [](const ScheduleEntry& a, const ScheduleEntry& b) { return a.minute < b.minute; });
         for (size_t i = 1; i < cfg.scheduleCount; ++i)
             if (cfg.schedule[i - 1].minute == cfg.schedule[i].minute) return false;
+        // Older daily schedules ran until the next start, including across midnight.
+        if (cfg.playlistMode == PlaylistMode::Daily) {
+            for (size_t i = 0; i < cfg.scheduleCount; ++i) {
+                if (cfg.schedule[i].seconds) continue;
+                const auto next = cfg.schedule[(i + 1) % cfg.scheduleCount].minute;
+                const auto start = cfg.schedule[i].minute;
+                const uint32_t minutes = (next + 1440 - start) % 1440;
+                cfg.schedule[i].seconds = (minutes ? minutes : 1440) * 60;
+            }
+        }
     }
 
     cfg.entryCount = 0;
@@ -296,7 +321,7 @@ void ConfigManager::playlistTo(JsonObject o, const Config& cfg) {
         auto item = schedule.add<JsonObject>();
         item["id"] = cfg.schedule[i].id;
         item["minute"] = cfg.schedule[i].minute;
-        item["seconds"] = cfg.schedule[i].seconds;
+        item["endMinute"] = (cfg.schedule[i].minute + (cfg.schedule[i].seconds + 59) / 60) % 1440;
     }
     auto entries = o["entries"].to<JsonArray>();
     for (size_t i = 0; i < cfg.entryCount; ++i) {

@@ -125,13 +125,13 @@ async function main() {
                     playlist = {...req.postDataJSON(), running: false};
                     assert.deepEqual(playlist.entries, [{id: 2, seconds: 10}]);
                     if (playlist.mode === 'daily') {
-                        assert.deepEqual(playlist.schedule, [{id: 2, minute: 435, seconds: 10}]);
+                        assert.deepEqual(playlist.schedule, [{id: 2, minute: 435, endMinute: 480}]);
                         assert.equal(playlist.transition, 'wipe');
                         assert.equal(playlist.transitionMs, 800);
                         assert.equal(playlist.scheduleAutostart, undefined);
                     }
                     if (playlist.mode === 'combined')
-                        assert.deepEqual(playlist.schedule, [{id: 2, minute: 435, seconds: 30}]);
+                        assert.deepEqual(playlist.schedule, [{id: 2, minute: 435, endMinute: 465}]);
                     return json({ok: true});
                 }
                 return json(playlist);
@@ -252,6 +252,7 @@ async function main() {
         await page.locator('#playlist-add').selectOption({label: 'Vzkaz'});
         await page.getByRole('button', {name: 'Přidat do sekvence'}).click();
         await page.getByLabel('Čas začátku').fill('07:15');
+        await page.getByLabel('Čas konce').fill('08:00');
         await page.getByLabel('Přechod obrazovek').selectOption('wipe');
         await page.getByLabel('Délka přechodu (ms)').fill('800');
         await page.getByText('Brána si pamatuje spuštění sekvence', {exact: false}).waitFor();
@@ -262,7 +263,7 @@ async function main() {
         assert.equal(playlist.mode, 'daily');
         await page.getByLabel('Režim sekvence').selectOption('combined');
         await page.locator('#combined-list').selectOption('daily');
-        await page.getByLabel('Doba události v sekundách').fill('30');
+        await page.getByLabel('Čas konce').fill('07:45');
         await Promise.all([
             page.waitForResponse(response => response.url().endsWith('/api/playlist') && response.request().method() === 'PUT'),
             page.locator('#save-playlist').click()

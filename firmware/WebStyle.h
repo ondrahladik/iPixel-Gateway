@@ -32,6 +32,7 @@ button,input,select{font:inherit;color:var(--text);background:#202b2e;border:1px
 input,select{width:100%;min-width:0}select{max-width:100%}.heading select,.actions select{width:auto}
 input[type=color]{padding:4px;width:100%;height:43px}input[type=checkbox]{width:auto;min-height:0;accent-color:var(--mint)}
 button{cursor:pointer;font-size:.9rem;font-weight:650}button:hover{border-color:var(--mint)}button:disabled{opacity:.5;cursor:default}
+button,select{height:40px} .playlist-row .actions{align-items:flex-end} .playlist-row input[type=time]{height:40px;min-height:40px}
 .primary{color:var(--ink);background:var(--mint);border-color:var(--mint)}.quiet{background:transparent}.danger{color:var(--red)}
 .icon-button{display:inline-grid;place-items:center;width:40px;height:40px;padding:8px;flex:none}
 .icon-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}

@@ -12,7 +12,6 @@ public:
     static constexpr size_t NoPosition = static_cast<size_t>(-1);
     bool start(size_t count, uint32_t now);
     bool startDaily(size_t count);
-    bool selectDaily(const ScheduleEntry* items, size_t count, uint16_t minute);
     bool selectCombined(const ScheduleEntry* items, size_t count, int32_t secondOfDay, uint32_t now);
     void stop() { playing = false; overridePosition = NoPosition; }
     bool advance(size_t count, bool repeat, uint16_t seconds, uint32_t now, bool holdAtEnd = false);

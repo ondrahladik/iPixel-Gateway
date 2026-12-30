@@ -238,20 +238,20 @@ static void dailyAndTransitionTest() {
     cfg.transition = Transition::Fade;
     cfg.transitionMs = 600;
     cfg.scheduleCount = cfg.screenCount = 2;
-    cfg.schedule[0] = {1, 420};
-    cfg.schedule[1] = {2, 600};
+    cfg.schedule[0] = {1, 420, 3600};
+    cfg.schedule[1] = {2, 600, 3600};
     cfg.screens[0].clock = cfg.screens[1].clock = false;
     cfg.screens[0].background = 0xff0000;
     cfg.screens[1].background = 0x0000ff;
     cfg.screens[1].id = 2;
     ScreenManager manager;
     manager.activate(cfg, cfg.active, 0);
-    assert(manager.playlist.startDaily(cfg.scheduleCount));
+    assert(manager.startPlaylist(cfg, 0));
     assert(manager.tick(cfg, 0, nullptr));
     assert(manager.playlist.index() == PlaylistManager::NoPosition);
     std::tm local{};
-    local.tm_hour = 6;
-    local.tm_min = 59;
+    local.tm_hour = 10;
+    local.tm_min = 0;
     manager.tick(cfg, 120, &local);
     assert(manager.animating() && manager.active() == 2);
     assert(manager.tick(cfg, 420, &local));
@@ -275,12 +275,40 @@ static void dailyAndTransitionTest() {
     assert(manager.tick(cfg, 2100, &local));
     local.tm_hour = 0;
     manager.tick(cfg, 2400, &local);
-    assert(manager.active() == 2 && !manager.animating() && manager.playlist.index() == 1);
+    assert(manager.active() == 1 && manager.animating() && manager.playlist.overrideIndex() == PlaylistManager::NoPosition);
     manager.playlist.stop();
     local.tm_hour = 7;
     manager.tick(cfg, 2700, &local);
-    assert(manager.active() == 2);
+    assert(manager.active() == 1);
     puts("Denní rozvrh, čekání na NTP, půlnoc a tři druhy přechodu: OK");
+}
+
+static void dailyWindowTest() {
+    Config cfg;
+    cfg.playlistMode = PlaylistMode::Daily;
+    cfg.scheduleCount = 1;
+    cfg.screenCount = 2;
+    cfg.screens[1].id = 2;
+    cfg.schedule[0] = {2, 1435, 1200};
+    ScreenManager manager;
+    manager.activate(cfg, cfg.active, 0);
+    assert(manager.startPlaylist(cfg, 0));
+    std::tm time{};
+    time.tm_hour = 23; time.tm_min = 54;
+    manager.tick(cfg, 1, &time);
+    assert(manager.active() == 1);
+    time.tm_min = 55;
+    manager.tick(cfg, 2, &time);
+    assert(manager.active() == 2);
+    time.tm_hour = 0; time.tm_min = 14; time.tm_sec = 59;
+    manager.tick(cfg, 3, &time);
+    assert(manager.active() == 2);
+    time.tm_min = 15; time.tm_sec = 0;
+    manager.tick(cfg, 4, &time);
+    assert(manager.active() == 1 && manager.playlist.running());
+    manager.stopPlaylist(cfg, 5);
+    assert(!manager.playlist.running() && manager.active() == 1);
+    puts("Denní událost od–do, půlnoc a návrat na původní obrazovku: OK");
 }
 
 static void scrollTest() {
@@ -390,6 +418,42 @@ static void combinedTest() {
     assert(p.advance(2, false, 1, 90500, true) && p.index() == 1);
     assert(!p.advance(2, false, 1, 91500, true) && p.running());
     puts("Kombinovaný rozvrh, překryvy, půlnoc a pozastavení sekvence: OK");
+}
+
+static void combinedDisplayTest() {
+    Config cfg;
+    cfg.playlistMode = PlaylistMode::Combined;
+    cfg.repeat = true;
+    cfg.screenCount = 4;
+    for (unsigned i = 0; i < cfg.screenCount; ++i) cfg.screens[i].id = i + 1;
+    cfg.entryCount = 2;
+    cfg.entries[0] = {2, 10};
+    cfg.entries[1] = {3, 30};
+    cfg.scheduleCount = 1;
+    cfg.schedule[0] = {4, 0, 60};
+    ScreenManager manager;
+    manager.activate(cfg, cfg.active, 0);
+    assert(manager.startPlaylist(cfg, 0) && manager.active() == 2);
+    std::tm time{};
+    time.tm_hour = 23; time.tm_min = 59;
+    manager.tick(cfg, 0, &time);
+    manager.tick(cfg, 10000, &time);
+    assert(manager.active() == 3);
+    time.tm_hour = 0; time.tm_min = 0;
+    manager.tick(cfg, 20000, &time);
+    assert(manager.active() == 4);
+    time.tm_min = 1;
+    manager.tick(cfg, 80000, &time);
+    assert(manager.active() == 3);
+    manager.tick(cfg, 100000, &time);
+    assert(manager.active() == 2);
+    manager.stopPlaylist(cfg, 100001);
+    assert(manager.active() == 1);
+    cfg.scheduleCount = 0;
+    assert(manager.startPlaylist(cfg, 100002));
+    manager.tick(cfg, 110002, nullptr);
+    assert(manager.active() == 3);
+    puts("Kombinovaný režim obnovuje intervalovou sekvenci a funguje bez časových událostí: OK");
 }
 
 static void lowercaseTest() {
@@ -539,6 +603,7 @@ static void validationTest() {
     assert(!deserializeJson(doc, R"({"repeat":true,"entries":[{"id":1,"seconds":10}],"mode":"daily","transition":"fade","transitionMs":700,"scheduleAutostart":true,"schedule":[{"id":1,"minute":720},{"id":1,"minute":0}]})"));
     assert(ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg));
     assert(cfg.scheduleCount == 2 && cfg.schedule[0].minute == 0 && cfg.schedule[1].minute == 720);
+    assert(cfg.schedule[0].seconds == 43200 && cfg.schedule[1].seconds == 43200);
     assert(cfg.playlistMode == PlaylistMode::Daily && cfg.transition == Transition::Fade &&
            cfg.transitionMs == 700 && cfg.scheduleAutostart);
     doc["schedule"][1]["minute"] = 720;
@@ -550,6 +615,24 @@ static void validationTest() {
     assert(cfg.playlistMode == PlaylistMode::Combined && cfg.schedule[0].seconds == 86400);
     doc["schedule"][0]["seconds"] = 86401;
     assert(!ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg));
+    doc["schedule"][0].remove("seconds");
+    doc["schedule"][0]["endMinute"] = 30;
+    assert(ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg));
+    assert(cfg.schedule[0].seconds == 63000);
+    JsonDocument encoded;
+    ConfigManager::playlistTo(encoded.to<JsonObject>(), cfg);
+    assert(encoded["schedule"][0]["endMinute"] == 30);
+    doc["schedule"][0].remove("endMinute");
+    doc["schedule"][0]["endSecond"] = 25210;
+    assert(ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg) && cfg.schedule[0].seconds == 60);
+    doc["schedule"][0].remove("endSecond");
+    doc["schedule"][0]["seconds"] = 61;
+    assert(ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg) && cfg.schedule[0].seconds == 120);
+    doc["schedule"][0].remove("seconds");
+    doc["schedule"][0]["endMinute"] = 1440;
+    assert(!ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg));
+    doc["schedule"][0]["endMinute"] = 420;
+    assert(ConfigManager::playlistFrom(doc.as<JsonObjectConst>(), cfg) && cfg.schedule[0].seconds == 86400);
     assert(ConfigManager::macValid("AB:12:34:56:78:9f"));
     assert(!ConfigManager::macValid("AB;12:34:56:78:9f"));
     puts("Validátory API: nastavení, POSIX TZ, obrazovky, playlist a MAC: OK");
@@ -909,8 +992,10 @@ int main() {
     playlistRestoreTest();
     singlePassTest();
     dailyAndTransitionTest();
+    dailyWindowTest();
     scrollTest();
     combinedTest();
+    combinedDisplayTest();
     effectsTest();
     backupTest();
     lowercaseTest();

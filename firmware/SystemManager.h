@@ -3,7 +3,7 @@
 
 class SystemManager {
 public:
-    static constexpr const char* version = "1.20.0";
+    static constexpr const char* version = "1.22.2";
     static uint64_t uptime();
     void schedule(uint32_t now, uint32_t wait = 1000);
     void tick(uint32_t now) const;

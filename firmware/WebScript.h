@@ -483,8 +483,8 @@ function playlistRows() {
   const items = daily ? model.schedule : model.entries;
   $('combined-editor').hidden = !combined;
   $('daily-help').hidden = !daily;
-  $('daily-help').textContent = combined ? 'Časová událost pozastaví sekvenci. Po uplynutí doby sekvence pokračuje.' :
-    'Každý den se v zadaný čas zobrazí vybraná obrazovka. Zůstane aktivní do dalšího času, i přes půlnoc.';
+  $('daily-help').textContent = combined ? 'Časová událost pozastaví opakovanou sekvenci od času Od do času Do. Poté sekvence pokračuje. Událost může přejít přes půlnoc. Stejné časy znamenají celý den.' :
+    'Obrazovka se zobrazí každý den od času Od do času Do. Mimo události se zobrazí obrazovka aktivní před spuštěním rozvrhu. Stejné časy znamenají celý den.';
   $('playlist-repeat').hidden = $('playlist-mode').value === 'daily';
   if (!items.length) {
     $('playlist-rows').replaceChildren(el('p', 'Sekvence je prázdná.'));
@@ -493,9 +493,9 @@ function playlistRows() {
   // In the daily schedule, moving a screen keeps the existing time slots.
   const reorder = (from, to) => {
     if (from === to || to < 0 || to >= items.length) return;
-    const times = daily ? items.map(item => item.minute) : [];
+    const times = daily ? items.map(item => ({minute: item.minute, seconds: item.seconds, endMinute: item.endMinute})) : [];
     items.splice(to, 0, items.splice(from, 1)[0]);
-    if (daily) items.forEach((item, index) => { item.minute = times[index]; });
+    if (daily) items.forEach((item, index) => { Object.assign(item, times[index]); });
     playlistRows();
   };
   $('playlist-rows').replaceChildren(...items.map((entry, i) => {
@@ -535,6 +535,7 @@ function playlistRows() {
     const input = el('input');
     if (daily) {
       input.type = 'time';
+      input.step = 60;
       if (Number.isInteger(entry.minute)) {
         const part = n => String(n).padStart(2, '0');
         input.value = part(Math.floor(entry.minute / 60)) + ':' + part(entry.minute % 60);
@@ -545,15 +546,30 @@ function playlistRows() {
         entry.minute = input.value ? hour * 60 + minute : null;
       };
       actions.append(input);
-      if (combined) {
-        const duration = el('input');
-        duration.type = 'number';
-        duration.min = 1;
-        duration.max = 86400;
-        duration.value = entry.seconds ?? 10;
-        duration.setAttribute('aria-label', 'Doba události v sekundách');
-        duration.oninput = () => { entry.seconds = Number(duration.value); };
-        actions.append(duration);
+      {
+        const part = n => String(n).padStart(2, '0');
+        const format = m => part(Math.floor(m / 60)) + ':' + part(m % 60);
+        if (!Number.isInteger(entry.endMinute) && Number.isInteger(entry.minute)) {
+          entry.endMinute = (entry.minute + Math.ceil((entry.seconds ?? 600) / 60)) % 1440;
+          delete entry.seconds;
+        }
+        const startLabel = el('label', 'Od');
+        startLabel.append(input);
+        actions.append(startLabel);
+        const endLabel = el('label', 'Do');
+        const end = el('input');
+        end.type = 'time';
+        end.step = 60;
+        end.value = Number.isInteger(entry.endMinute) ? format(entry.endMinute) : '';
+        end.setAttribute('aria-label', 'Čas konce');
+        end.oninput = () => {
+          const [hour, minute] = end.value.split(':').map(Number);
+          delete entry.endMinute;
+          delete entry.seconds;
+          if (end.value) entry.endMinute = hour * 60 + minute;
+        };
+        endLabel.append(end);
+        actions.append(endLabel);
       }
     } else {
       input.type = 'number';
@@ -606,9 +622,9 @@ $('save-playlist').onclick = event => perform(async () => {
   const times = model.schedule.map(item => item.minute);
   if (times.some(minute => minute === null)) throw new Error('Zadejte čas všech položek denního rozvrhu.');
   if (new Set(times).size !== times.length) throw new Error('Každý čas může mít jen jednu obrazovku.');
-  if ($('playlist-mode').value === 'combined' && model.schedule.some(item =>
-    !Number.isInteger(item.seconds ?? 10) || (item.seconds ?? 10) < 1 || (item.seconds ?? 10) > 86400))
-    throw new Error('Doba události musí být 1 až 86400 sekund.');
+  if ($('playlist-mode').value !== 'interval' && model.schedule.some(item =>
+    !Number.isInteger(item.endMinute) || item.endMinute < 0 || item.endMinute > 1439))
+    throw new Error('Zadejte čas konce všech časových událostí.');
   await api('/api/playlist', 'PUT', {
     entries: model.entries, schedule: model.schedule, repeat: yes($('repeat')),
     mode: $('playlist-mode').value,

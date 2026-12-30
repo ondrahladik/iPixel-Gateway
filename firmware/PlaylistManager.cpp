@@ -9,15 +9,6 @@ bool PlaylistManager::startDaily(size_t count) {
     return playing;
 }
 
-bool PlaylistManager::selectDaily(const ScheduleEntry* items, size_t count, uint16_t minute) {
-    if (!playing || count == 0) return false;
-    size_t selected = count - 1;
-    for (size_t i = 0; i < count && items[i].minute <= minute; ++i) selected = i;
-    if (selected == position) return false;
-    position = selected;
-    return true;
-}
-
 bool PlaylistManager::start(size_t count, uint32_t now) {
     playing = count > 0;
     position = 0;

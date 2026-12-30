@@ -32,7 +32,6 @@ void ScreenManager::activate(const Config& cfg, uint32_t requested, uint32_t now
 bool ScreenManager::startPlaylist(const Config& cfg, uint32_t now) {
     if (playlist.running()) return true;
     const bool daily = cfg.playlistMode == PlaylistMode::Daily;
-    if (cfg.playlistMode == PlaylistMode::Combined && !cfg.scheduleCount) return false;
     const bool started = daily ? playlist.startDaily(cfg.scheduleCount) : playlist.start(cfg.entryCount, now);
     if (!started) return false;
     beforePlaylist = id;
@@ -125,21 +124,22 @@ void ScreenManager::advancePlaylist(const Config& cfg, uint32_t now, const std::
     if (!playlist.running()) return;
     if (cfg.playlistMode == PlaylistMode::Combined) {
         const int32_t second = time ? time->tm_hour * 3600 + time->tm_min * 60 + time->tm_sec : -1;
-        if (playlist.selectCombined(cfg.schedule, cfg.scheduleCount, second, now)) {
-            const size_t index = playlist.overrideIndex();
-            const uint32_t next = index == PlaylistManager::NoPosition ?
-                cfg.entries[playlist.index()].id : cfg.schedule[index].id;
-            if (next != id || blank) activate(cfg, next, now, cfg.transition);
-        }
+        const bool changed = playlist.selectCombined(cfg.schedule, cfg.scheduleCount, second, now);
+        const size_t index = playlist.overrideIndex();
+        // The interval list owns the display whenever no timed event is active.
+        const uint32_t next = index == PlaylistManager::NoPosition ?
+            cfg.entries[playlist.index()].id : cfg.schedule[index].id;
+        if (next != id || (changed && blank)) activate(cfg, next, now, cfg.transition);
         if (playlist.overrideIndex() != PlaylistManager::NoPosition) return;
         if (playlist.advance(cfg.entryCount, cfg.repeat, cfg.entries[playlist.index()].seconds, now, true))
             activate(cfg, cfg.entries[playlist.index()].id, now, cfg.transition);
         return;
     }
     if (cfg.playlistMode == PlaylistMode::Daily) {
-        if (!time || !playlist.selectDaily(cfg.schedule, cfg.scheduleCount, time->tm_hour * 60 + time->tm_min))
-            return;
-        const auto next = cfg.schedule[playlist.index()].id;
+        const int32_t second = time ? time->tm_hour * 3600 + time->tm_min * 60 + time->tm_sec : -1;
+        if (!playlist.selectCombined(cfg.schedule, cfg.scheduleCount, second, now)) return;
+        const size_t index = playlist.overrideIndex();
+        const uint32_t next = index == PlaylistManager::NoPosition ? beforePlaylist : cfg.schedule[index].id;
         if (next != id || blank) activate(cfg, next, now, cfg.transition);
     } else {
         const bool changed = playlist.advance(cfg.entryCount, cfg.repeat, cfg.entries[playlist.index()].seconds, now);
