@@ -1,3 +1,4 @@
+#include "ConfigStorage.h"
 #include "ClockScreen.h"
 #include "ConfigManager.h"
 #include "FontManager.h"
@@ -400,6 +401,67 @@ static void backupTest() {
     assert(restored.screens[0].lowercase && restored.screens[0].reverseScroll);
     assert(restored.screens[0].textEffect == TextEffect::Gradient && restored.screens[0].pauseMs == 1200);
     doc["schema"] = 99;
+    assert(!ConfigManager::backupFrom(doc.as<JsonObjectConst>(), restored));
+    original.screenCount = MaxScreens;
+    original.nextId = MaxScreens + 1;
+    for (size_t i = 0; i < MaxScreens; ++i) {
+        auto& screen = original.screens[i];
+        screen = {};
+        screen.id = i + 1;
+        screen.clock = false;
+        snprintf(screen.name, sizeof(screen.name), "Text %u", unsigned(i + 1));
+        memset(screen.text, 'A' + i, sizeof(screen.text) - 1);
+    }
+    doc.clear();
+    ConfigManager::backupTo(doc.to<JsonObject>(), original);
+    printf("Velikost zálohy 12 dlouhých textů: %u B\n", unsigned(measureJson(doc)));
+    assert(ConfigManager::backupFrom(doc.as<JsonObjectConst>(), restored));
+    assert(restored.screenCount == 12 && restored.screens[11].id == 12);
+    assert(!strcmp(restored.screens[11].text, original.screens[11].text));
+    // The full configuration must fit the NVS format even with escaped JSON text.
+    for (size_t i = 0; i < MaxScreens; ++i) {
+        memset(original.screens[i].text, '"', sizeof(original.screens[i].text) - 1);
+        memset(original.screens[i].name, '"', sizeof(original.screens[i].name) - 1);
+    }
+    original.entryCount = original.scheduleCount = MaxEntries;
+    for (size_t i = 0; i < MaxEntries; ++i) {
+        original.entries[i] = {1, 3600};
+        original.schedule[i] = {1, uint16_t(i), 60};
+    }
+    doc.clear();
+    ConfigManager::backupTo(doc.to<JsonObject>(), original);
+    const size_t packedSize = measureMsgPack(doc);
+    printf("Velikost binární konfigurace 12 obrazovek: %u B\n", unsigned(packedSize));
+    assert(packedSize <= MaxStoredConfigBytes);
+    for (size_t i = 0; i < MaxScreens; ++i) {
+        original.screens[i].composite = true;
+        memset(original.screens[i].station, 'A', sizeof(original.screens[i].station) - 1);
+    }
+    doc.clear();
+    ConfigManager::backupTo(doc.to<JsonObject>(), original);
+    static uint8_t packed[MaxStoredConfigBytes];
+    assert(ConfigStorage::transform(doc, true));
+    const size_t compactSize = measureMsgPack(doc);
+    assert(compactSize <= MaxStoredConfigBytes);
+    assert(serializeMsgPack(doc, packed, sizeof(packed)) == compactSize);
+    doc.clear();
+    assert(!deserializeMsgPack(doc, packed, compactSize));
+    assert(ConfigStorage::transform(doc, false));
+    assert(ConfigManager::backupFrom(doc.as<JsonObjectConst>(), restored));
+    assert(restored.screenCount == 12 && restored.screens[11].composite);
+    assert(!strcmp(restored.screens[11].station, original.screens[11].station));
+    printf("Velikost úsporné konfigurace 12 kombinovaných obrazovek: %u B\n", unsigned(compactSize));
+    for (size_t i = 0; i < MaxScreens; ++i) original.screens[i].composite = false;
+    doc.clear();
+    ConfigManager::backupTo(doc.to<JsonObject>(), original);
+
+    assert(serializeMsgPack(doc, packed, sizeof(packed)) == packedSize);
+    doc.clear();
+    assert(!deserializeMsgPack(doc, packed, packedSize));
+    assert(ConfigManager::backupFrom(doc.as<JsonObjectConst>(), restored));
+    assert(restored.screenCount == 12 && !strcmp(restored.screens[11].text, original.screens[11].text));
+    auto extra = doc["screens"].as<JsonArray>().add<JsonObject>();
+    extra["id"] = 13;
     assert(!ConfigManager::backupFrom(doc.as<JsonObjectConst>(), restored));
     puts("Export a obnova konfigurace, odmítnutí neznámé verze: OK");
 }

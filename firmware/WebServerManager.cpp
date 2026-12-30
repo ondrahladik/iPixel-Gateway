@@ -202,7 +202,7 @@ esp_err_t WebServerManager::serve(httpd_req_t* request) {
         (uri == "/api/display/framebuffer" || uri == "/api/display/framebuffer/confirmed"))
         return framebuffer(request, uri.endsWith("/confirmed"));
     if (uri == "/api/system/ota" && request->method == HTTP_POST) return ota(request);
-    if (request->content_len > MaxBody) {
+    if (request->content_len > (uri == "/api/system/backup" ? 16384 : MaxBody)) {
         reply.error(413, "body_size", "Příliš velký požadavek.");
         send(request, reply);
         return ESP_FAIL;

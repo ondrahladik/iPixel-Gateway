@@ -7,7 +7,7 @@
 class String;
 #endif
 
-constexpr size_t MaxScreens = 8, MaxEntries = 16;
+constexpr size_t MaxScreens = 12, MaxEntries = 16, MaxStoredConfigBytes = 8192;
 enum class ScreenFont : uint8_t { Segment, Bitmap, Classic, Bold };
 enum class TextEffect : uint8_t { None, Gradient, Rainbow };
 
