@@ -19,11 +19,14 @@ Stavové kódy zahrnují 200, 201 (nová obrazovka), 202 (přijetí požadavku),
 | `GET /api/display/framebuffer` | `id`, `width`, `height`, `source:"desired"`, `encoding:"rgb888-base64"`, `data`. Po dekódování 4608 B RGB po řádcích |
 | `GET /api/display/framebuffer/confirmed` | stejný formát s `source:"confirmed"`. Vrací 404 do prvního potvrzeného snímku aktuální relace |
 | `POST /api/display/brightness` | `{"value":35}`, celé číslo 0–100 |
+| `POST /api/display/schedule` | `{"enabled":true,"from":1320,"to":420}`, časy v minutách od půlnoci. Při zapnutí musí být různé. |
 | `POST /api/display/power` | `{"on":true}`, hodnota boolean |
 | `POST /api/display/clear` | zastaví sekvenci a dočasně zobrazí černou |
 | `POST /api/display/resume` | znovu aktivuje aktuální obrazovku |
 | `POST /api/display/reinitialize` | obnoví spojení a provede takeover, vyžaduje zvolené a povolené BLE |
 | `POST /api/display/pattern` | vzor pro první pixely a celý panel, vyžaduje `debug:true` |
+
+`GET /api/display` vrací také `displaySchedule`, `displayOffFrom`, `displayOffTo` a `scheduledOff`. Plán vypíná displej od začátku včetně do konce bez koncové minuty. Používá místní synchronizovaný čas. Ruční stav `power` má při vypnutí přednost.
 
 `connected` označuje GATT spojení a `ready` dokončenou inicializaci. `confirmedId` a `desiredId` mohou být rozdílné. ID 0 je převzetí černým snímkem, jeho platnost určuje `confirmed`. `sent` a `failed` jsou počty přijatých a neúspěšných snímků od startu brány, včetně opakování a inicializačních snímků. `inFlight` a `pendingFrames` zobrazují stav přenosu a dosud nepotvrzenou generaci. `transferMs` udává čas poslední obrazové transakce. Volitelná oprava dvou bodů se do doby ani potvrzení celého snímku nezapočítává.
 
